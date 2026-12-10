@@ -112,6 +112,14 @@ Layer 0 is the input embeddings, so `ADAPTER_LAYERS=-1` means layer `num_layers`
 and the embedding cache files both under the same layer. Leave it out for models 
 without layers, such as k-mer baselines.
 
+Each variant also gives `levels`, the levels it can embed at (`[sequence]`,
+`[nucleotide]` or both); the runner stops before starting the adapter for any
+other level. A variant that can't return every layer from 0 to `num_layers`
+lists the ones it can in `layers`, for example `[12]` for a model that gives
+only its last layer; `--layers all` then means those layers, and the runner
+refuses the others. WP3 code can read both with `variant_card(model, variant)`
+and `available_layers(model, variant)` from `shared/cache.py`.
+
 ### Training data
 
 A model can score well on a dataset because it saw the dataset in training.

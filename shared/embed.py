@@ -20,7 +20,8 @@ from pathlib import Path
 
 import numpy as np
 
-from shared.cache import adapter_hash, check_entry, entry_path, layer_folder, resolve_layer
+from shared.cache import (adapter_hash, available_layers, check_entry, entry_path,
+                          layer_folder, resolve_layer, variant_card)
 from shared.data import ROOT, get_dataset_info, load_dataset
 from shared.split_hash import split_hash
 
@@ -99,10 +100,9 @@ def layer_output(out, layer, missing):
 
 def parse_layers(model, variant, text):
     """The resolved layers for --layers: "6,12" -> [6, 12], "-1" -> [12],
-    "all" -> [0, 1, ..., 12]; [None] for a model without layers."""
-    last = resolve_layer(model, variant, -1)  # e.g. 12, or None for a model without layers
+    "all" -> every layer the variant can return; [None] for a model without layers."""
     if text == "all":
-        return [None] if last is None else list(range(last + 1))
+        return available_layers(model, variant)
     layers = [resolve_layer(model, variant, int(x)) for x in text.split(",")]
     return list(dict.fromkeys(layers))  # drop duplicates, keep the order 
 
@@ -110,6 +110,9 @@ def parse_layers(model, variant, text):
 def embed(model, collection, dataset, variant, level, layers, device):
     try:
         resolved_layers = parse_layers(model, variant, layers)
+        levels = variant_card(model, variant).get("levels")
+        if levels is not None and level not in levels:
+            raise ValueError(f"{model} {variant} can't embed at {level} level, only at {', '.join(levels)}")
     except ValueError as error:
         sys.exit(str(error))
     info = get_dataset_info(collection, dataset)

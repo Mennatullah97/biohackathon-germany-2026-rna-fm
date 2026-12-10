@@ -2,8 +2,7 @@
 
 import unittest
 
-from shared.cache import entry_path, resolve_layer
-
+from shared.cache import available_layers, entry_path, resolve_layer, variant_card
 
 class ResolveLayerTests(unittest.TestCase):
 
@@ -42,6 +41,27 @@ class EntryPathTests(unittest.TestCase):
                            "c", "d", "1", "train", "seq").parts
         self.assertEqual(parts[parts.index("sequence") + 1], "layer_none")
 
+
+class CapabilitiesTests(unittest.TestCase):
+
+    def test_levels(self):
+        self.assertEqual(variant_card("rna_fm", "default")["levels"], ["sequence", "nucleotide"])
+        self.assertEqual(variant_card("structrfm", "mean")["levels"], ["sequence"])
+
+    def test_available_layers(self):
+        self.assertEqual(available_layers("rna_fm", "default"), list(range(13)))
+        self.assertEqual(available_layers("birna_bert", "default"), [12])
+        self.assertEqual(available_layers("kmer", "default"), [None])
+
+    def test_refuses_layer_the_model_cannot_return(self):
+        # birna_bert has 12 layers, but returns only the last one
+        self.assertEqual(resolve_layer("birna_bert", "default", -1), 12)
+        with self.assertRaises(ValueError):
+            resolve_layer("birna_bert", "default", 6)
+
+    def test_unknown_variant(self):
+        with self.assertRaises(ValueError):
+            variant_card("rna_fm", "nope")
 
 if __name__ == "__main__":
     unittest.main()

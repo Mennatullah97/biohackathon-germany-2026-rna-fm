@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from shared.embed import layer_output, parse_layers
+from shared.embed import embed, layer_output, parse_layers
 
 
 class ParseLayersTests(unittest.TestCase):
@@ -19,6 +19,9 @@ class ParseLayersTests(unittest.TestCase):
 
     def test_all(self):
         self.assertEqual(parse_layers("rna_fm", "default", "all"), list(range(13)))
+
+    def test_all_means_the_available_layers(self):
+        self.assertEqual(parse_layers("birna_bert", "default", "all"), [12])
 
     def test_model_without_layers(self):
         self.assertEqual(parse_layers("kmer", "default", "-1"), [None])
@@ -52,6 +55,16 @@ class LayerOutputTests(unittest.TestCase):
             out = Path(directory)
             (out / "embeddings.npz").touch()
             self.assertEqual(layer_output(out, 6, [6, 12]), out / "layer_6")
+
+
+class LevelCheckTests(unittest.TestCase):
+
+    def test_stops_for_a_level_the_variant_lacks(self):
+        # stops before loading any data or starting the adapter
+        with self.assertRaises(SystemExit):
+            embed("kmer", "denbi-rna-fm", "planted_gc", "default", "nucleotide", "-1", "cpu")
+        with self.assertRaises(SystemExit):
+            embed("structrfm", "denbi-rna-fm", "planted_gc", "mean", "nucleotide", "-1", "cpu")
 
 
 if __name__ == "__main__":
