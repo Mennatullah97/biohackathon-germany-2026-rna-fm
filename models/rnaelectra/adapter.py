@@ -42,17 +42,14 @@ class RnaElectra(BaseAdapter):
         if self.variant != "default":
             sys.exit(f"Unknown variant {self.variant}: only default")
 
-        if len(self.layers) != 1:
-            sys.exit(f"Layers {self.layers}: only one layer at a time is supported")
-
         # RNAElectra has 22 ModernBERT transformer blocks:
         # 0 = input embeddings, 1..22 = transformer layers (-1 resolves to 22).
-        layer = self.layers[0]
-        if layer < 0:
-            layer = 23 + layer
-        if not 0 <= layer <= 22:
-            sys.exit(f"Layer {self.layers[0]} doesn't exist: RNAElectra has layers 0 to 22 (or -23 to -1)")
-        self.layer = layer
+        resolved = []
+        for layer in self.layers:
+            if not -23 <= layer <= 22:
+                sys.exit(f"Layer {layer} doesn't exist: RNAElectra has layers 0 to 22 (or -23 to -1)")
+            resolved.append(layer + 23 if layer < 0 else layer)
+        self.resolved_layers = list(dict.fromkeys(resolved))  # e.g. [6, 22]; no duplicates
 
     def process_data(self):
         self.df["sequence"] = self.df["sequence"].str.upper().str.replace("T", "U")
@@ -87,7 +84,7 @@ class RnaElectra(BaseAdapter):
             seq_chunk_spans.append((start_idx, len(chunks)))
 
         batch_size = self.adapter_batch_size or 8
-        chunk_nt_rows: list[np.ndarray] = []
+        chunk_nt_rows = {layer: [] for layer in self.resolved_layers}  # per layer: one array per chunk
 
         for start in range(0, len(chunks), batch_size):
             batch = chunks[start : start + batch_size]
@@ -103,20 +100,24 @@ class RnaElectra(BaseAdapter):
             with torch.no_grad():
                 outputs = model(input_ids=input_ids, attention_mask=attention_mask, output_hidden_states=True)
 
-            hidden = outputs.hidden_states[self.layer].cpu().numpy()
-            for i, c in enumerate(batch):
-                # Drop leading [CLS] token at index 0; no trailing [EOS] token in RNAElectra
-                chunk_nt_rows.append(hidden[i, 1 : len(c) + 1])
+            for layer in self.resolved_layers:
+                hidden = outputs.hidden_states[layer].cpu().numpy()
+                for i, c in enumerate(batch):
+                    # Drop leading [CLS] token at index 0; no trailing [EOS] token in RNAElectra
+                    chunk_nt_rows[layer].append(hidden[i, 1 : len(c) + 1])
 
-        per_sequence = []
-        for c_start, c_end in seq_chunk_spans:
-            full_nt = np.concatenate(chunk_nt_rows[c_start:c_end], axis=0)
-            if self.level == "sequence":
-                per_sequence.append(full_nt.mean(axis=0).astype(np.float32))
-            else:
-                per_sequence.append(full_nt.astype(np.float16))
+        per_layer = {}
+        for layer in self.resolved_layers:
+            per_sequence = []
+            for c_start, c_end in seq_chunk_spans:
+                full_nt = np.concatenate(chunk_nt_rows[layer][c_start:c_end], axis=0)
+                if self.level == "sequence":
+                    per_sequence.append(full_nt.mean(axis=0).astype(np.float32))
+                else:
+                    per_sequence.append(full_nt.astype(np.float16))
+            per_layer[layer] = per_sequence
 
-        self.embeddings = per_sequence
+        self.embeddings = per_layer
 
 
 if __name__ == "__main__":

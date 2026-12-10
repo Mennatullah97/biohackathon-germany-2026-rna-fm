@@ -62,9 +62,8 @@ class PlantRnaFm(BaseAdapter):
             raise ValueError(f"Unknown variant {self.variant!r}: only default")
         if self.level not in {"sequence", "nucleotide"}:
             raise ValueError(f"Unsupported embedding level: {self.level!r}")
-        if len(self.layers) != 1:
-            raise ValueError("Only one embedding layer per run is supported")
-        self.layer = resolve_layer(self.layers[0])
+        # resolved and without duplicates, e.g. [6, 12]
+        self.resolved_layers = list(dict.fromkeys(resolve_layer(layer) for layer in self.layers))
         if self.adapter_batch_size is not None and self.adapter_batch_size < 1:
             raise ValueError("ADAPTER_BATCH_SIZE must be positive")
         self.adapter_batch_size = self.adapter_batch_size or 1
@@ -100,7 +99,7 @@ class PlantRnaFm(BaseAdapter):
 
     def embed_data(self):
         sequences = self.df["sequence"].tolist()
-        self.embeddings = []
+        self.embeddings = {layer: [] for layer in self.resolved_layers}
         if not sequences:
             return
         if torch.device(self.device).type == "cpu":
@@ -110,9 +109,9 @@ class PlantRnaFm(BaseAdapter):
             raise ValueError("Checkpoint architecture differs from the declared model")
         totals = None
         if self.level == "sequence":
-            totals = [np.zeros(DIMENSIONS, dtype=np.float64) for _ in sequences]
+            totals = {layer: [np.zeros(DIMENSIONS, dtype=np.float64) for _ in sequences] for layer in self.resolved_layers}
         else:
-            self.embeddings = [np.empty((len(s), DIMENSIONS), dtype=np.float16) for s in sequences]
+            self.embeddings = {layer: [np.empty((len(s), DIMENSIONS), dtype=np.float16) for s in sequences] for layer in self.resolved_layers}
 
         def jobs():
             for i, sequence in enumerate(sequences):
@@ -128,7 +127,7 @@ class PlantRnaFm(BaseAdapter):
         if batch:
             self._embed_batch(batch, model, tokenizer, totals)
         if self.level == "sequence":
-            self.embeddings = [(total / len(s)).astype(np.float32) for total, s in zip(totals, sequences)]
+            self.embeddings = {layer: [(total / len(s)).astype(np.float32) for total, s in zip(totals[layer], sequences)] for layer in self.resolved_layers}
 
     def _embed_batch(self, jobs, model, tokenizer, totals):
         encoded = tokenizer([job[2] for job in jobs], padding=True, truncation=False,
@@ -142,16 +141,18 @@ class PlantRnaFm(BaseAdapter):
         inputs = {key: value.to(self.device) for key, value in encoded.items()}
         with torch.inference_mode():
             # The last layer is available directly; other layers require the tuple.
-            output = model(**inputs, output_hidden_states=self.layer != NUM_LAYERS)
-            hidden = output.last_hidden_state if self.layer == NUM_LAYERS else output.hidden_states[self.layer]
-            for row, ((i, start, text), index) in enumerate(zip(jobs, positions)):
-                vectors = hidden[row, index.to(self.device)].float().cpu().numpy()
-                if not np.isfinite(vectors).all():
-                    raise ValueError("Non-finite hidden states")
-                if self.level == "sequence":
-                    totals[i] += vectors.sum(axis=0, dtype=np.float64)
-                else:
-                    self.embeddings[i][start:start + len(text)] = vectors
+            need_tuple = any(layer != NUM_LAYERS for layer in self.resolved_layers)
+            output = model(**inputs, output_hidden_states=need_tuple)
+            for layer in self.resolved_layers:
+                hidden = output.last_hidden_state if layer == NUM_LAYERS else output.hidden_states[layer]
+                for row, ((i, start, text), index) in enumerate(zip(jobs, positions)):
+                    vectors = hidden[row, index.to(self.device)].float().cpu().numpy()
+                    if not np.isfinite(vectors).all():
+                        raise ValueError("Non-finite hidden states")
+                    if self.level == "sequence":
+                        totals[layer][i] += vectors.sum(axis=0, dtype=np.float64)
+                    else:
+                        self.embeddings[layer][i][start:start + len(text)] = vectors
 
     def save_outputs(self):
         out = Path(os.environ["ADAPTER_OUT"])
@@ -165,7 +166,10 @@ class PlantRnaFm(BaseAdapter):
                   "embedding": np.empty((0, DIMENSIONS), dtype=dtype)}
         if self.level == "nucleotide":
             arrays["offset"] = np.zeros(1, dtype=np.int64)
-        np.savez(out / "embeddings.npz", **arrays)
+        for layer in self.resolved_layers:
+            folder = out / f"layer_{layer}"
+            folder.mkdir(exist_ok=True)
+            np.savez(folder / "embeddings.npz", **arrays)
 
 
 if __name__ == "__main__":

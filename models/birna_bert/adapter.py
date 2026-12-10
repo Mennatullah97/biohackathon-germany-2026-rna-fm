@@ -131,7 +131,7 @@ class BiRNABERTAdapter(BaseAdapter):
                         embeddings[i] = self.tokens_to_nucleotides(
                             tokens, offsets[row][keep[row]], len(batch[row]), self.df["id"].iloc[i])
 
-        self.embeddings = embeddings
+        self.embeddings = {NUM_LAYERS: embeddings}  # only the last layer, saved as layer_12/
 
     @staticmethod
     def tokens_to_nucleotides(tokens, offsets, length, sequence_id):

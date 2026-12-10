@@ -249,11 +249,11 @@ class PythiaBPEncoder(BaseAdapter):
         torch.set_grad_enabled(False)
         layer = FixedDilatedConv(**VARIANTS[self.variant]).eval()
         # One sequence at a time, so ADAPTER_BATCH_SIZE has nothing to set.
-        self.embeddings = []
+        per_sequence = []
         for sequence in self.df["sequence"]:
             vectors = run_layer(layer, one_hot(sequence)).numpy()  # (L, channels)
-            self.embeddings.append(vectors.mean(axis=0) if self.level == "sequence" else vectors)
-
-
+            per_sequence.append(vectors.mean(axis=0) if self.level == "sequence" else vectors)
+        self.embeddings = {None: per_sequence}  # no layers: one entry, saved as layer_none/
+        
 if __name__ == "__main__":
     PythiaBPEncoder().run()
