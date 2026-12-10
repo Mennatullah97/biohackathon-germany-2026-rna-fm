@@ -4,8 +4,8 @@ Everything specific to this model happens here and nowhere else: converting U/T
 to the model's alphabet, handling sequences longer than its context window
 (truncation or chunking), tokenization, and mapping tokens back to nucleotides.
 
-It reads the sequences in ADAPTER_INPUT and writes embeddings.npz to ADAPTER_OUT,
-as the contract in models/README.md says.
+It reads the sequences in ADAPTER_INPUT and writes one layer_<n>/embeddings.npz
+per layer to ADAPTER_OUT, as the contract in models/README.md says.
 """
 
 import os

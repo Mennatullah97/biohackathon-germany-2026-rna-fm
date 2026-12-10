@@ -5,8 +5,9 @@ to the model's alphabet, handling sequences longer than its 1024-nt context wind
 via non-overlapping chunking, tokenization, and mapping tokens back to nucleotides.
 
 The adapter runs in this folder's environment. It subclasses BaseAdapter from
-adapter_base, which reads the sequences in ADAPTER_INPUT and writes
-embeddings.npz to ADAPTER_OUT, as the contract in models/README.md says.
+adapter_base, which reads the sequences in ADAPTER_INPUT and writes one
+layer_<n>/embeddings.npz per layer to ADAPTER_OUT, as the contract in
+models/README.md says.
 """
 import sys
 

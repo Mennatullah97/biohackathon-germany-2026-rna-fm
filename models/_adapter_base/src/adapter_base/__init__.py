@@ -2,7 +2,8 @@
 
 An adapter subclasses BaseAdapter and implements embed_data(), and process_data()
 if its model needs the sequences converted or checked. BaseAdapter reads the
-input and writes embeddings.npz as the contract in models/README.md says.
+input and writes one layer_<n>/embeddings.npz per layer, as the contract in
+models/README.md says.
 """
 import os
 from abc import ABC, abstractmethod
@@ -32,7 +33,7 @@ class BaseAdapter(ABC):
         self.load_data()      # reads ADAPTER_INPUT into self.df (a pandas DataFrame)
         self.process_data()   # model-specific: e.g. T -> U, checks; changes self.df
         self.embed_data()     # model-specific: runs the model, stores self.embeddings
-        self.save_outputs()   # writes self.embeddings to ADAPTER_OUT/embeddings.npz
+        self.save_outputs()   # writes self.embeddings to ADAPTER_OUT/layer_<n>/embeddings.npz
 
     def load_data(self):
         """Reads the input table, keeping every value as a string."""

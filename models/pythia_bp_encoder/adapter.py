@@ -17,10 +17,10 @@ channels); `sequence` level, the float32 mean over the sequence's positions.
 Sequences are run one at a time, so no output depends on the batch.
 
 The adapter runs in this folder's environment. It subclasses BaseAdapter from
-adapter_base, which reads the sequences in ADAPTER_INPUT and writes
-embeddings.npz to ADAPTER_OUT, as the contract in models/README.md says. It
-stops on an unknown variant or level, on a layer (there are none) and on an
-empty sequence.
+adapter_base, which reads the sequences in ADAPTER_INPUT and writes one
+layer_<n>/embeddings.npz per layer to ADAPTER_OUT, as the contract in
+models/README.md says. It stops on an unknown variant or level, on a layer
+(there are none) and on an empty sequence.
 """
 
 import sys
