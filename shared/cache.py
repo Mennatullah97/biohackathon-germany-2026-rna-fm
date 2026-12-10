@@ -60,8 +60,9 @@ def resolve_layer(model, variant, layer):
     num_layers = variant_card(model, variant).get("num_layers")
 
     if num_layers is None:
-        # a model without layers: only the default makes sense
-        if layer != -1:
+        # a model without layers: only the default makes sense, or None, which
+        # is what available_layers gives for it
+        if layer not in (-1, None):
             raise ValueError(f"{model} has no layers, so layer {layer} doesn't exist")
         return None
 

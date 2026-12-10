@@ -63,5 +63,12 @@ class CapabilitiesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             variant_card("rna_fm", "nope")
 
+    def test_available_layers_resolve_to_themselves(self):
+        # so that a sweep can pass each of them to load_embeddings(..., layer=...)
+        for model in ("rna_fm", "birna_bert", "kmer"):
+            for layer in available_layers(model, "default"):
+                self.assertEqual(resolve_layer(model, "default", layer), layer)
+
+
 if __name__ == "__main__":
     unittest.main()
