@@ -266,23 +266,11 @@ Sequence-level L2 shift on `vexseq_psi` (n = 1,098 variant–WT pairs):
 | `birna_bert` | −0.0475 |
 | `structrfm` | −0.0819 |
 
-![Zero-shot L2 shift vs. experimental |Δ label| on vexseq_psi for 7 models](figures/fig3_vexseq_psi_wt_vs_mut_scatter_grid.png)
-
-*`fig3_wt_vs_mut_scatter_grid.png`: each point is one variant; the black line shows decile medians of `|Δ label|` across L2-shift bins. Panel titles give the point-estimate ρ (identical to `value` in `results.tsv`); CIs are in `results.tsv`.*
 
 - Zero-shot shift magnitude is a weak predictor of effect size on `vexseq_psi`. The best model, `rnaelectra`, reaches ρ = 0.130, and the others are near zero or slightly negative.
 - The decile-median curves are essentially flat for every model.
 - `pythia_bp_encoder` and `kmer` give quantized shifts (vertical stripes), so they separate variants into only a few shift levels.
 
-#### SAE motif enrichment (Vex-seq-PSI)
-
-![SAE metagene tracks around the 3' AG acceptor and 5' GT donor on vexseq_psi](figures/fig4_vexseq_psi_sae_splice_tracks.png)
-
-*`fig4_sae_splice_tracks_vexseq_psi.png`: mean activation of the top motif-enriched SAE feature in a ±15 nt window around the acceptor (left) and donor (right), averaged over reference sequences and max-normalized. `kmer` is excluded because it has no nucleotide-level embeddings.*
-
-- Most models show a sharp, single-position peak at or next to the motif.
-- `birna_bert` shows a broad, plateaued profile.
-- A flat track means the selected feature never fires within the ±15 nt window of the reference sequences.
 
 ### Using both Vex-seq-PSI and Vex-seq-NMD, benchmarking RNAelectra, RNA-FM, StructRFM
 
@@ -331,7 +319,6 @@ Spearman ρ between zero-shot shift and `|Δ label|` (exon-grouped 95% CI).
 - `rna_fm` has the highest point estimates, but its CI spans zero.
 - `rnaelectra` is slightly negative, and `structrfm` and `kmer` are indistinguishable from zero.
 - Model rankings do not transfer between datasets. `rnaelectra` is the best model on Vex-seq and the worst on RNAGym, and `rna_fm` shows the reverse.
-
 
 
 
