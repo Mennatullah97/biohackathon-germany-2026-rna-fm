@@ -43,7 +43,7 @@ It passes everything in environment variables. Paths are absolute.
 | Variable | What it holds |
 |---|---|
 | `ADAPTER_INPUT` | The sequences to embed: a tab-separated file with a header and the columns `id` and `sequence` |
-| `ADAPTER_OUT` | The output folder, which the runner creates. Write `embeddings.npz` here |
+| `ADAPTER_OUT` | The output folder, which the runner creates. Write one `layer_<n>/embeddings.npz` per layer here (see Output) |
 | `ADAPTER_VARIANT` | The variant to run, for example `default` |
 | `ADAPTER_LEVEL` | `sequence` for one vector per sequence, `nucleotide` for one vector per nucleotide |
 | `ADAPTER_DEVICE` | Where to run, for example `cuda` or `cpu` |
@@ -61,7 +61,16 @@ It passes everything in environment variables. Paths are absolute.
 
 ### Output
 
-`embeddings.npz`, written with `numpy.savez`:
+One folder per layer in `ADAPTER_LAYERS`, named after the resolved layer:
+`layer_12/` for 12 or -1 in a model with 12 layers, or `layer_none/` for a
+model without layers. Each holds one `embeddings.npz`, written with
+`numpy.savez`, and the runner files each as its own cache entry. Get all
+requested layers from one forward pass. At `nucleotide` level every requested
+layer is held in memory until it is written, so on a small machine ask for
+fewer layers per run. An adapter that writes a single `embeddings.npz` without
+a layer folder still works when only one layer is asked for.
+
+Each `embeddings.npz`:
 
 | Array | `sequence` level | `nucleotide` level |
 |---|---|---|
@@ -76,8 +85,8 @@ It passes everything in environment variables. Paths are absolute.
   nucleotides in the input. For a k-mer or BPE model, the variant says how a
   token's vector maps back to the nucleotides it covers.
 - Run the model in evaluation mode: no dropout, no gradients.
-- The adapter may write logs to the same folder. The runner reads only
-  `embeddings.npz`.
+- The adapter may write logs to the same folder. The runner reads only the
+  `embeddings.npz` files.
 
 ### Variants
 

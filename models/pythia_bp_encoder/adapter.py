@@ -17,10 +17,10 @@ channels); `sequence` level, the float32 mean over the sequence's positions.
 Sequences are run one at a time, so no output depends on the batch.
 
 The adapter runs in this folder's environment. It subclasses BaseAdapter from
-adapter_base, which reads the sequences in ADAPTER_INPUT and writes
-embeddings.npz to ADAPTER_OUT, as the contract in models/README.md says. It
-stops on an unknown variant or level, on a layer (there are none) and on an
-empty sequence.
+adapter_base, which reads the sequences in ADAPTER_INPUT and writes one
+layer_<n>/embeddings.npz per layer to ADAPTER_OUT, as the contract in
+models/README.md says. It stops on an unknown variant or level, on a layer
+(there are none) and on an empty sequence.
 """
 
 import sys
@@ -249,11 +249,11 @@ class PythiaBPEncoder(BaseAdapter):
         torch.set_grad_enabled(False)
         layer = FixedDilatedConv(**VARIANTS[self.variant]).eval()
         # One sequence at a time, so ADAPTER_BATCH_SIZE has nothing to set.
-        self.embeddings = []
+        per_sequence = []
         for sequence in self.df["sequence"]:
             vectors = run_layer(layer, one_hot(sequence)).numpy()  # (L, channels)
-            self.embeddings.append(vectors.mean(axis=0) if self.level == "sequence" else vectors)
-
-
+            per_sequence.append(vectors.mean(axis=0) if self.level == "sequence" else vectors)
+        self.embeddings = {None: per_sequence}  # no layers: one entry, saved as layer_none/
+        
 if __name__ == "__main__":
     PythiaBPEncoder().run()

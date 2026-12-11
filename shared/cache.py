@@ -21,12 +21,17 @@ from shared.split_hash import split_hash
 ADAPTER_FILES = ("adapter.py", "pyproject.toml", "uv.lock")
 
 
+def layer_folder(layer):
+    """The folder name for a resolved layer: layer_12, or layer_none for a
+    model without layers."""
+    return "layer_none" if layer is None else f"layer_{layer}"
+
+
 def entry_path(model, variant, level, layer, collection, dataset, major_version, split, seq_col):
     """The folder of one cache entry. layer is as resolve_layer returns it:
     a layer number, or None for a model without layers."""
-    layer_folder = "layer_none" if layer is None else f"layer_{layer}"
-    return (data_root() / "cache" / model / variant / level / layer_folder / collection / dataset
-            / major_version / split / seq_col)
+    return (data_root() / "cache" / model / variant / level / layer_folder(layer) / collection
+            / dataset / major_version / split / seq_col)
 
 
 def resolve_layer(model, variant, layer):

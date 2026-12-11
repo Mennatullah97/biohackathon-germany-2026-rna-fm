@@ -5,8 +5,9 @@ to the model's alphabet, handling sequences longer than its context window
 (truncation or chunking), tokenization, and mapping tokens back to nucleotides.
 
 The adapter runs in this folder's environment. It subclasses BaseAdapter from
-adapter_base, which reads the sequences in ADAPTER_INPUT and writes
-embeddings.npz to ADAPTER_OUT, as the contract in models/README.md says.
+adapter_base, which reads the sequences in ADAPTER_INPUT and writes one
+layer_<n>/embeddings.npz per layer to ADAPTER_OUT, as the contract in
+models/README.md says.
 """
 import sys
 
@@ -23,10 +24,12 @@ class <ModelName>(BaseAdapter):
         if self.variant != "default":
             sys.exit(f"Unknown variant {self.variant}: only default")
 
-        # Translate self.layers (e.g. [-1] = the last layer) to this model's layer
-        # numbers, and stop for a layer that doesn't exist. The README says what
-        # each number means.
-        <check and translate self.layers>
+        # Translate self.layers (e.g. [6, -1]; -1 = the last layer) to this model's
+        # layer numbers, e.g. [6, 12], and stop for a layer that doesn't exist.
+        # Store them in self.resolved_layers, without duplicates. The README says
+        # what each number means. A model that can return only some layers stops
+        # for the others; a model without layers accepts only [-1] and uses None.
+        <check and translate self.layers into self.resolved_layers>
 
     def process_data(self):
         # Convert self.df["sequence"] to the model's alphabet (e.g. uppercase,
@@ -37,9 +40,11 @@ class <ModelName>(BaseAdapter):
     def embed_data(self):
         # Load the pinned weights, embed self.df["sequence"] in batches of
         # self.adapter_batch_size (or the model's default), and set
-        # self.embeddings to one array per sequence, in the order of self.df:
-        # shape (dimensions,) at sequence level, (sequence length, dimensions)
-        # at nucleotide level. Leave out special tokens and padding.
+        # self.embeddings to a dict: for each layer in self.resolved_layers, one
+        # array per sequence, in the order of self.df: shape (dimensions,) at
+        # sequence level, (sequence length, dimensions) at nucleotide level.
+        # Get all requested layers from one forward pass. Leave out special
+        # tokens and padding. Example: {6: [...], 12: [...]}, or {None: [...]}.
         <load the model and embed the sequences>
 
 
