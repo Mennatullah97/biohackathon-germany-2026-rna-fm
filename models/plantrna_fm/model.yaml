@@ -29,6 +29,4 @@ training_data:
   # authors developed the model on, as collection/dataset_name, for example
   # BEACON/Isoform. The diagnostic report shows each of these (model, dataset)
   # pairs apart from the others. Leave the list empty if there are none.
-  datasets: 
-    - OmniGenBench/te_prediction_arabidopsis
-    - OmniGenBench/te_prediction_rice
+  datasets: []
