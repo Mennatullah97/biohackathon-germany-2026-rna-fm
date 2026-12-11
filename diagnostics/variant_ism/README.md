@@ -266,7 +266,7 @@ Sequence-level L2 shift on `vexseq_psi` (n = 1,098 variant–WT pairs):
 | `birna_bert` | −0.0475 |
 | `structrfm` | −0.0819 |
 
-![Zero-shot L2 shift vs. experimental |Δ label| on vexseq_psi for 7 models](figures/fig3_vexseq_psi_wt_vs_mut_scatter_grid.png)
+![Zero-shot L2 shift vs. experimental |Δ label| on vexseq_psi for 7 models](figures/fig3_wt_vs_mut_scatter_grid.png)
 
 *`fig3_wt_vs_mut_scatter_grid.png`: each point is one variant; the black line shows decile medians of `|Δ label|` across L2-shift bins. Panel titles give the point-estimate ρ (identical to `value` in `results.tsv`); CIs are in `results.tsv`.*
 
