@@ -15,6 +15,7 @@ variants:
       chunks; nucleotide output concatenates all chunks and sequence output
       averages all nucleotide vectors, weighting chunks by their lengths.
     num_layers: 12
+    levels: [sequence, nucleotide]
                   
 
 # What the weights saw before this project used them.

@@ -16,6 +16,8 @@ variants:
       the tokenizer's character offsets): a token covering nucleotides i to j gives its vector to each of
       them, so those nucleotides share one vector.
     num_layers: 12
+    levels: [sequence, nucleotide]
+    layers: [12]
   nuc:
     description: >-
       Same weights, layer, precision and length handling as default, but single-nucleotide tokenization:
@@ -23,6 +25,8 @@ variants:
       level: the mean of the nucleotide token vectors, without [CLS], [SEP] and padding. Nucleotide
       level: each token covers exactly one nucleotide.
     num_layers: 12
+    levels: [sequence, nucleotide]
+    layers: [12]
 
 # What the weights saw before this project used them.
 training_data:

@@ -1,6 +1,7 @@
 variants:
   default:
     description: Five-nucleotide one-hot window around each input position; 30 float16 features per nucleotide, with no truncation
+    levels: [nucleotide]
 training_data:
   corpora: []
   datasets: []

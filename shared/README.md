@@ -55,11 +55,12 @@ as one folder, for example the ones precomputed for a large model.
 
 `<layer>` is `layer_<n>`, where n is a layer that the runner's `--layers` (as
 in `ADAPTER_LAYERS`, e.g. `6,12`, default -1) resolves to with `num_layers`
-from the model's `model.yaml`; `--layers all` is every layer from 0 to
-`num_layers`. So -1 and 12 are the same entry, `layer_12`, for a model with
-12 layers. A model without layers has `layer_none`. The runner starts the
-adapter once per split and sequence column for all layers whose entry is
-missing or stale, and skips the others.
+from the model's `model.yaml`; `--layers all` is every layer the variant can
+return (`available_layers`: 0 to `num_layers`, or its `layers` list). So -1
+and 12 are the same entry, `layer_12`, for a model with 12 layers. A model
+without layers has `layer_none`. The runner starts the adapter once per split
+and sequence column for all layers whose entry is missing or stale, and skips
+the others.
 
 There is no central manifest, because parallel runs would write to it at the
 same time. To list the cache, find its `run.json` files.

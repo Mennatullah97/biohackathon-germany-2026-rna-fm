@@ -9,6 +9,7 @@ variants:
       nucleotide (float16). Context: 1023 nt per chunk (1024 positions incl. `[CLS]`);
       longer sequences are split into non-overlapping 1023-nt chunks and concatenated.
     num_layers: 22
+    levels: [sequence, nucleotide]
 
 training_data:
   corpora:

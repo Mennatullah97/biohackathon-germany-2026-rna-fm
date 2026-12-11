@@ -15,12 +15,14 @@ variants:
       (paper Methods 4.6); pooler_output is not used. Only sequences up to 512 nt.
       Nucleotide level: One embedding per nucleotide for sequences up to 512 nt.
     num_layers: 12
+    levels: [sequence, nucleotide]
   mean:
     description: >-
       Same layer, context and special tokens as default. Sequence level: the mean of the nucleotide
       vectors without [CLS], [SEP] and padding. The authors use this pooling for sequence-level
       regression (paper Methods 4.6). Nucleotide level: Not supported.
     num_layers: 12
+    levels: [sequence]
 
 # What the weights saw before this project used them.
 training_data:

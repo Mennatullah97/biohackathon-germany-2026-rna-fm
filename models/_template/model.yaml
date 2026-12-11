@@ -11,6 +11,8 @@ variants:
     # The number of transformer blocks (layer 0 = input embeddings, so
     # ADAPTER_LAYERS=-1 means this layer). Leave it out for models without layers.
     num_layers: <number of blocks>
+    levels: [sequence, nucleotide]   # the levels this variant supports
+    # layers: [12]                   # only if it can't return every layer 0 to num_layers
     
 # What the weights saw before this project used them.
 training_data:
