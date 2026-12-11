@@ -263,26 +263,15 @@ def main():
     epilog = """
 Usage Examples:
   1. Run Vex-seq splicing & NMD benchmarks with splice-site SAE motif tracks:
-     uv run python -m diagnostics.variant_ism.benchmark_suite --models rna-fm rinalmo --datasets vexseq_psi vexseq_nmd --acceptor-pos 60 --donor-offset -40 --device cuda:0
+     uv run python -m diagnostics.variant_ism.benchmark_suite --models rnaelectra rna_fm structrfm --datasets vexseq_psi vexseq_nmd --acceptor-pos 60 --donor-offset -40 --device cuda:0
 
   2. Run RNAGym DMS fitness benchmark across multiple models (skipping SAE):
-     uv run python -m diagnostics.variant_ism.benchmark_suite --models rna-fm evo2 kmer --datasets rnagym --collection rnagym --skip-sae --device cuda:0
+     uv run python -m diagnostics.variant_ism.benchmark_suite --models rnaelectra rna_fm structrfm kmer --datasets rnagym --collection rnagym --skip-sae --device cuda:0
 
   3. Run with per-base In Silico Mutagenesis (3*L ISM) on 5 reference sequences:
-     uv run python -m diagnostics.variant_ism.benchmark_suite --models rna-fm --datasets vexseq_psi --ism-refs 5 --out-dir results/vexseq_ism
+     uv run python -m diagnostics.variant_ism.benchmark_suite --models rnaelectra --datasets vexseq_psi --ism-refs 5 --out-dir results/vexseq_ism
 """
 
-    epilog = """
-Usage Examples:
-  1. Run Vex-seq splicing & NMD benchmarks with splice-site SAE motif tracks:
-     uv run python -m diagnostics.variant_ism.benchmark_suite --models rna-fm rinalmo --datasets vexseq_psi vexseq_nmd --acceptor-pos 60 --donor-offset -40 --device cuda:0
-
-  2. Run RNAGym DMS fitness benchmark across multiple models (skipping SAE):
-     uv run python -m diagnostics.variant_ism.benchmark_suite --models rna-fm evo2 kmer --datasets rnagym --collection rnagym --skip-sae --device cuda:0
-
-  3. Run with per-base In Silico Mutagenesis (3*L ISM) on 5 reference sequences:
-     uv run python -m diagnostics.variant_ism.benchmark_suite --models rna-fm --datasets vexseq_psi --ism-refs 5 --out-dir results/vexseq_ism
-"""
 
     p = argparse.ArgumentParser(
         description=(
