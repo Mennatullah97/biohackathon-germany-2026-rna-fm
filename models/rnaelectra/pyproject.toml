@@ -1,0 +1,15 @@
+[project]
+name = "rnaelectra-adapter"
+version = "0.1.0"
+description = "RNAElectra (22-layer ModernBERT discriminator) model adapter"
+requires-python = ">=3.12"
+dependencies = [
+    "adapter-base",
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "torch>=2.2",
+    "transformers>=4.48.0",
+]
+
+[tool.uv.sources]
+adapter-base = { path = "../_adapter_base", editable = true }

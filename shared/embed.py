@@ -53,10 +53,28 @@ def run_adapter(model, variant, level, layer, device, sequences, work):
     return out
 
 
+# The dtypes of embeddings.npz, by level, as the contract in models/README.md says.
+DTYPES = {"sequence": {"embedding": np.float32},
+          "nucleotide": {"embedding": np.float16, "offset": np.int64}}
+
+
 def check_output(out, sequences, level):
-    """Stops unless the adapter gave every input row its embedding."""
+    """Stops unless the adapter gave every input row its embedding, in the
+    array dtypes of the contract."""
     with np.load(out / "embeddings.npz") as npz:
-        if npz["id"].tolist() != sequences["id"].tolist():
+        try:
+            ids = npz["id"]
+        except ValueError:  # an object array, which needs pickle to load
+            sys.exit("the adapter's id array is an object array, not a string array")
+        if ids.dtype.kind != "U":
+            sys.exit(f"the adapter's id array has dtype {ids.dtype}, not a string array")
+        for name, dtype in DTYPES[level].items():
+            if name not in npz.files:
+                sys.exit(f"the adapter wrote no {name} array")
+            if npz[name].dtype != dtype:
+                sys.exit(f"the adapter's {name} array has dtype {npz[name].dtype}, "
+                         f"not {np.dtype(dtype)} at {level} level")
+        if ids.tolist() != sequences["id"].tolist():
             sys.exit("the adapter's id array differs from its input's")
         expected = len(sequences)
         if level == "nucleotide":

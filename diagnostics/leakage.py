@@ -10,7 +10,7 @@ import pandas as pd
 import json
 from pathlib import Path
 
-from diagnostics.common import arguments, identity, load, save
+from diagnostics.common import arguments, identity, load, save, resolve_run
 from diagnostics.residual import evaluate, rows_for
 from shared.probe import resamples, score
 
@@ -47,6 +47,9 @@ def main():
     if args.max_rows is not None:
         parser.error("leakage evaluation requires the complete test split; omit --max-rows")
     raw = load(args)
+    args.leaked_ids = str(resolve_run(args.leaked_ids))
+    if args.mapping_run:
+        args.mapping_run = resolve_run(args.mapping_run)
     flags = pd.read_csv(args.leaked_ids, sep="\t", dtype=str)
     if not {"id", "split_hash"} <= set(flags):
         raise ValueError("leakage TSV requires id and split_hash columns")

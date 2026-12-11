@@ -13,7 +13,7 @@ import pandas as pd
 from scipy.stats import spearmanr
 from sklearn.neighbors import NearestNeighbors
 
-from diagnostics.common import save, start_record
+from diagnostics.common import save, start_record, resolve_run
 
 
 def neighbour_sets(x, k):
@@ -57,6 +57,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     started = start_record()
+    args.first, args.second = resolve_run(args.first), resolve_run(args.second)
     tables = [pd.read_csv(p/"coordinates.tsv", sep="\t", dtype={"id": str}) for p in (args.first, args.second)]
     records = [json.loads((p/"run.json").read_text(encoding="utf-8")) for p in (args.first, args.second)]
     if any(record.get("diagnostic") != "visualize" for record in records):

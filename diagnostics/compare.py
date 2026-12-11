@@ -13,14 +13,14 @@ import tempfile
 import numpy as np
 import pandas as pd
 
-from diagnostics.common import save, start_record
+from diagnostics.common import resolve_run, save, start_record
 from shared.probe import LABEL_KINDS, METRICS, difference
 
 
 def read_runs(folders):
     frames, records = [], []
     for folder in folders:
-        folder = Path(folder)
+        folder = resolve_run(folder)
         run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
         table = pd.read_csv(folder / "results.tsv", sep="\t")
         table["source_folder"] = str(folder.resolve())
@@ -30,10 +30,20 @@ def read_runs(folders):
     if len({(r["collection"], r["dataset"]) for _, r in records}) != 1:
         raise ValueError("compare one dataset at a time; differing tasks are not one ranking")
     frame = pd.concat(frames, ignore_index=True)
-    groups = frame.groupby(["diagnostic", "target"]) if {"diagnostic", "target"} <= set(frame) else [(None, frame)]
+    # One test split per dataset: debiasing runs hold rows of two datasets (the
+    # original and the cleaned one), each with its own split_hash.
+    keys = [k for k in ("diagnostic", "target", "collection", "dataset") if k in frame]
+    groups = frame.groupby(keys) if keys else [(None, frame)]
     if any(group.split_hash.nunique() != 1 for _, group in groups):
         raise ValueError("test split hashes differ within a diagnostic/target comparison")
     return frame, records
+
+
+def prediction_column(table):
+    """The prediction columns' name in a residual run's predictions.tsv:
+    embedding, or qc_features for a run of the baseline alone."""
+    names = {c.split(":")[0] for c in table.columns[2:]}
+    return "embedding" if "embedding" in names else "qc_features"
 
 
 def paired_results(records, metric):
@@ -58,16 +68,17 @@ def paired_results(records, metric):
         if metric not in METRICS[kind]:
             continue
         y = left[target_a].to_numpy()
+        columns = [prediction_column(left), prediction_column(right)]
         if kind == "continuous":
-            predictions = [left.embedding.to_numpy(), right.embedding.to_numpy()]
+            predictions = [left[columns[0]].to_numpy(), right[columns[1]].to_numpy()]
         else:
             classes = a.get("prediction_classes")
             if classes != b.get("prediction_classes") or not classes:
                 raise ValueError("classification classes differ or were not recorded")
             positions = {value: i for i, value in enumerate(classes)}
             y = np.array([positions[value] for value in y])
-            columns = [f"embedding:class_{i}" for i in range(len(classes))]
-            predictions = [left[columns].to_numpy(), right[columns].to_numpy()]
+            predictions = [table[[f"{name}:class_{i}" for i in range(len(classes))]].to_numpy()
+                           for table, name in ((left, columns[0]), (right, columns[1]))]
         value, lo, hi = difference(*[{"kind": kind, "target": y, "prediction": p} for p in predictions], metric)
         results.append({"first": a["model"]+" / "+a["variant"],
                         "second": b["model"]+" / "+b["variant"], "metric": metric,
@@ -130,15 +141,29 @@ def property_plot(frame, destination):
     return True
 
 
+def task_of(run):
+    """The task type a saved run records, or None."""
+    return run.get("settings", {}).get("task") or run.get("provenance", {}).get("task_type")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folders", nargs="+", type=Path)
-    parser.add_argument("--metric", default="spearman")
+    parser.add_argument("--metric", help="default: the primary metric of the runs' task "
+                                         "(AUROC for classification, Spearman for regression)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     started = start_record()
     frame, records = read_runs(args.folders)
+    if args.metric is None:
+        tasks = {task_of(run) for _, run in records} - {None}
+        if len(tasks) != 1:
+            raise ValueError("cannot choose a default metric: give --metric")
+        args.metric = METRICS[LABEL_KINDS[tasks.pop()]][0]
+        print(f"metric: {args.metric}")
     paired = paired_results(records, args.metric)
+    if paired.empty and sum(run["diagnostic"] == "residual" for _, run in records) > 1:
+        print(f"no paired comparison: {args.metric} is not a metric of these runs' task")
     first = records[0][1]
     args.model, args.variant = "comparison", "saved_runs"
     args.collection, args.dataset = first["collection"], first["dataset"]
@@ -150,6 +175,8 @@ def main():
         artifacts = {"comparison.tsv": frame, "paired.tsv": paired}
         if comparison_plot(frame, args.metric, image):
             artifacts["scores.png"] = image
+        else:
+            print(f"no score plot: no label rows with metric {args.metric}")
         image = Path(work)/"properties.png"
         if property_plot(frame, image):
             artifacts["properties.png"] = image

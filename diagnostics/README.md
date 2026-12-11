@@ -27,8 +27,20 @@ uv run python -m diagnostics.<diagnostic> <model> <collection> <dataset> [--vari
 It writes `results.tsv` and `run.json` (the commit, whether the code had
 uncommitted changes, and when it ran) to
 `results/<diagnostic>/<model>/<variant>/<collection>/<dataset>/` under the data
-root, and replaces what an earlier run wrote there. `python -m shared.report`
-joins all of them into `report/results.tsv`. The sequence commands now include `residual`, `decodability`, `groups`,
+root, each run in a new folder of its own named after its start time
+(`.../<dataset>/20261209-181530/`), so no run replaces an earlier one;
+`latest` points at the newest run. A run with options that make it a different
+experiment (`--group`, `--held-out`, `--property-column`,
+`--cleaned-dataset`, `--max-rows` and so on) writes to
+`<dataset>+<options>/` instead, for example `vexseq_psi+group=exon,held_out=X/`,
+so each experiment keeps its own runs. Native nucleotide runs also include
+the selected sequence/label column, label format and ignored label value
+when non-default, so distinct targets remain visible in the default report.
+`--out` sets the experiment folder by
+hand; its runs get their own folders in it the same way. `python -m shared.report` joins all of them into
+`report/results.tsv` from the newest run of each experiment (`--all-runs`:
+from every run), and writes a row that several files repeat (the baseline
+rows of each model's residual run) once. The sequence commands now include `residual`, `decodability`, `groups`,
 `debiasing`, `leakage`, `describe` and `visualize`. Explicit teaching-data
 commands `structure` and `maps` cover PDB examples. See [DEMO.md](DEMO.md)
 for runnable examples, output definitions and limitations.
@@ -74,7 +86,9 @@ the CPU-only `local_window` control. This local conversion is not a WP1 release.
   metric of the label. Primary: `gain`. The differences are bootstrapped
   paired. The baseline's `score` rows (model `qc_features`, variant `default`)
   are written into each run's `results.tsv` next to the model's, so `compare`
-  can show them side by side.
+  can show them side by side. `qc_features` as the model
+  (`residual qc_features <collection> <dataset>`) fits the baseline alone,
+  without embeddings.
 - **Reading it**: a `gain` at or below zero means the embedding-only probe does not
   outperform this baseline. It may still contain complementary information. A `gain_joint` above zero means
   the embedding adds something, even where it doesn't beat the baseline on its
@@ -133,6 +147,8 @@ hashes and aligned subsequences before converting gb-qc positions to IDs.
 
 See [DEMO.md](DEMO.md) for commands, [VALIDATION.md](VALIDATION.md) for actual
 executions and [REVIEW.md](REVIEW.md) for review order and integration decisions.
+[TESTING.md](TESTING.md) records the tests after the merge, with other models
+and datasets. [OPEN_ISSUES.md](OPEN_ISSUES.md) lists what is still open.
 
 ## Completion utilities
 

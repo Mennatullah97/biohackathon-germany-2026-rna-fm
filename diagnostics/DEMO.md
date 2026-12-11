@@ -10,7 +10,7 @@ untrained counterparts. A demo is not evidence that one model wins generally.
 
 ## Environment and branch
 
-Develop in your fork on `wp3-diagnostics`. `origin` in Francesco's checkout is
+Develop in your fork on a new feature branch based on current `main`. `origin` in Francesco's checkout is
 the official repository; `fork` is his fork. Push explicitly to `fork`, never
 to the official main branch. Commits and pushes are left to the contributor.
 
@@ -95,10 +95,11 @@ The scripts and outputs are:
 | `groups` | Where does predictive performance vary? | subgroup scores, statuses, intervals and predictions |
 
 Every command writes `run.json` and the standard `results.tsv`. Commands without
-scalar results write a header-only file. Repeating a command replaces its own
-output directory, so use separate directories for models, variants and seeds.
-The writer refuses to replace an unrelated directory. Only replaceable analysis
-outputs belong in these folders.
+scalar results write a header-only file. Each run writes to a new folder of its
+own inside the output directory, named after its start time, so repeating a
+command keeps earlier results; `latest` points at the newest run, and commands
+that read saved runs take the newest one. Use separate directories for models,
+variants and seeds. The writer refuses to write into an unrelated directory.
 
 ### Read the residual comparison
 
@@ -501,7 +502,9 @@ uv run --extra visualization python -m diagnostics.suite "${common[@]}" --with-c
 
 Layers here are declared before scoring, not selected from a model's test
 curve. The Orthrus final normalized layer is used; documented suspect earlier
-layers are refused for both orthrus and orthrus_4track names. Check model-specific
+layers are refused for the documented trained checkpoint
+`orthrus-4-track@1326c689` (both model-name aliases), not for untrained controls
+or other revisions. Other revisions still require their own extraction checks. Check model-specific
 extraction, pretraining overlap and initialization limits before interpreting
 an architectural ranking. Only one random initialization per model is available.
 

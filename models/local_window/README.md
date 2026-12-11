@@ -5,6 +5,12 @@
 Original control implementation in this repository. There are no learned
 parameters, model downloads or external model code.
 
+Not to be confused with `builtin_local_window`, the baseline that the teaching
+structure analyses (`diagnostics.structure`, `diagnostics.archive`) compute
+on their own. See "Two different local window controls" in
+`diagnostics/USER_GUIDE.md`. The naming of the two is provisional and should be
+revisited when this work is finalised.
+
 ## Weight license
 
 No weights. The code follows the repository's Apache-2.0 license.

@@ -20,7 +20,7 @@ from diagnostics.stability import geometry
 from diagnostics.visualize import project
 from shared.probe import probe
 from shared.split_hash import split_hash
-from test_diagnostics import bundle
+from tests.test_diagnostics import bundle
 
 
 class ExtensionTests(unittest.TestCase):

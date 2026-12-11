@@ -1,0 +1,18 @@
+variants:
+  default:
+    description: >-
+      Last transformer layer (22 of 22, 512 dimensions) of FreakingPotato/RNAElectra
+      (Hugging Face FreakingPotato/RNAElectra, commit c3eb14b572e7, 92.3M params,
+      ModernBERT discriminator with global attention). Tokenization adds a leading
+      `[CLS]` token (no `[EOS]`); the adapter drops `[CLS]` and padding. Sequence
+      level: mean of nucleotide vectors (float32). Nucleotide level: one vector per
+      nucleotide (float16). Context: 1023 nt per chunk (1024 positions incl. `[CLS]`);
+      longer sequences are split into non-overlapping 1023-nt chunks and concatenated.
+    num_layers: 22
+
+training_data:
+  corpora:
+    - name: RNAcentral (non-coding RNA sequences)
+      version: "v24 (as cited in RNAElectra preprint)"
+      url: https://rnacentral.org/
+  datasets: []

@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -128,7 +129,9 @@ float32 vectors and a bounded raw block. This is not a nucleotide loader.
 def _demo(args, splits=("train", "val", "test")):
     if not args.checkpoint or not args.task:
         raise ValueError("--demo-root requires --checkpoint and --task")
-    if args.model.lower().startswith("orthrus") and args.layer in {f"body_{i}" for i in range(1, 6)}:
+    if (args.model.lower().startswith("orthrus")
+            and args.checkpoint.startswith("orthrus-4-track@1326c689")
+            and args.layer in {f"body_{i}" for i in range(1, 6)}):
         raise ValueError("documented suspect Orthrus layer; choose a different representation")
     root = args.demo_root.resolve()
     with (root / "config.toml").open("rb") as f:
@@ -178,6 +181,22 @@ def _demo(args, splits=("train", "val", "test")):
                                   "splits": records}
 
 
+def sample_splits(tables, vectors, max_rows):
+    """Use the same deterministic row sample in every sequence input route.
+
+    Sample before filtering labels; leave the caller's full tables untouched.
+    """
+    if max_rows is not None and max_rows < 2:
+        raise ValueError("--max-rows must be at least 2")
+    tables, vectors = dict(tables), dict(vectors)
+    for split, rows in tables.items():
+        if max_rows is not None and len(rows) > max_rows:
+            selected = np.sort(np.random.default_rng(0).choice(len(rows), max_rows, replace=False))
+            tables[split] = rows.iloc[selected].reset_index(drop=True)
+            vectors[split] = vectors[split][selected]
+    return tables, vectors
+
+
 def load(args, *, splits=("train", "val", "test"), require_test=True):
     """Load complete splits once, optionally sample reproducibly for development."""
     started = start_record()
@@ -222,12 +241,9 @@ def load(args, *, splits=("train", "val", "test"), require_test=True):
         _validate(rows, vectors[split])
         dimensions.add(vectors[split].shape[1])
         original_hashes[split] = split_hash(rows, info["seq_col"])
-        if args.max_rows and len(rows) > args.max_rows:
-            selected = np.sort(np.random.default_rng(0).choice(len(rows), args.max_rows, replace=False))
-            tables[split] = rows.iloc[selected].reset_index(drop=True)
-            vectors[split] = vectors[split][selected]
     if len(dimensions) != 1:
         raise ValueError("embedding dimensions differ across splits")
+    tables, vectors = sample_splits(tables, vectors, args.max_rows)
     provenance.update(original_split_hashes=original_hashes, max_rows_per_split=args.max_rows)
     provenance["sampled"] = args.max_rows is not None
     provenance["used_split_hashes"] = {s: split_hash(t, info["seq_col"]) for s, t in tables.items()}
@@ -262,8 +278,18 @@ def representation_variant(args):
 
 
 def identity(args, bundle, diagnostic, target="label"):
+    """The identifying columns of results.tsv. split_hash is the test split's as
+    the dataset defines it, before rows without a label are dropped, so it
+    matches the dataset's own split_hash. A held-out design refreshes these
+    hashes and keeps the source dataset hashes separately. A sampled run
+    (--max-rows) keeps the hash of its sample, so that compare never mixes
+    it with a full run."""
+    provenance = bundle.get("provenance", {})
+    test_hash = provenance.get("original_split_hashes", {}).get("test")
+    if provenance.get("sampled") or test_hash is None:
+        test_hash = split_hash(bundle["tables"]["test"], bundle["info"]["seq_col"])
     return dict(diagnostic=diagnostic, collection=args.collection, dataset=args.dataset,
-                split_hash=split_hash(bundle["tables"]["test"], bundle["info"]["seq_col"]),
+                split_hash=test_hash,
                 model=args.model, variant=representation_variant(args), target=target)
 
 
@@ -285,23 +311,131 @@ def run_probe(kind, inputs, **options):
     return result
 
 
+# Options that make a run a different experiment, with their defaults. A native
+# run that sets any of them gets its own results folder (see run_folder_name),
+# so that, for example, two held-out groups don't replace each other.
+RUN_OPTIONS = {
+    "group": None, "held_out": None, "all_held_out": False,
+    "property_column": [], "categorical_property": [],
+    "seq_col": None, "label_col": None, "label_format": "array", "ignore_label": None,
+    "min_size": 20,
+    "cleaned_dataset": None, "cleaned_collection": None, "leaked_ids": None,
+    "max_rows": None, "max_iter": 1000, "alphas": None, "colours": None,
+    "max_points": 3000, "seed": 0, "sample_seed": 0, "neighbors": 15,
+    "min_dist": .1, "pca_only": False, "colour_limit": [],
+}
+
+
+def run_folder_name(args):
+    """The dataset's folder name, followed by each run option that differs from
+    its default: vexseq_psi+group=exon,held_out=X. Without such options, the
+    dataset name alone, as before. A long or unsafe tag becomes a short hash."""
+    parts = []
+    for name, default in RUN_OPTIONS.items():
+        value = getattr(args, name, default)
+        if value is None or value == default or value is False:
+            continue
+        if value is True:
+            parts.append(name)
+            continue
+        if isinstance(value, (list, tuple)):
+            value = ",".join(" ".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v)
+                             for v in value)
+        parts.append(f"{name}={value}")
+    if not parts:
+        return args.dataset
+    tag = ",".join(parts)
+    if len(tag) > 120 or any(c in tag for c in '/\\\0'):
+        tag = hashlib.sha256(tag.encode()).hexdigest()[:12]
+    return f"{args.dataset}+{tag}"
+
+
+# A run's own folder: its start time, YYYYMMDD-HHMMSS, local time, plus -2,
+# -3, ... if two runs start in the same second. The names sort in time order.
+RUN_STAMP = re.compile(r"^\d{8}-\d{6}(-\d+)?$")
+
+
+def is_run(folder):
+    return folder.is_dir() and RUN_STAMP.match(folder.name) and (folder / "run.json").is_file()
+
+
+def run_order(folder):
+    """Sort key of run folders: start time, then the -2, -3, ... of runs that
+    started in the same second, as numbers."""
+    stamp, _, n = folder.name.partition("-")[2].partition("-")
+    return folder.name[:8], stamp, int(n or 1)
+
+
+def resolve_run(path):
+    """The run that path names. An experiment folder (the folder a diagnostic
+    was given, or its default under results/) gives its newest run; a run's own
+    folder gives itself; a folder from before runs had their own folder, with
+    run.json directly in it, gives itself. A file in a run (run.json,
+    leaked_ids.tsv, ...) that isn't there is looked up in the newest run of its
+    folder. Older runs stay readable by naming their folder."""
+    path = Path(path)
+    if path.is_dir():
+        runs = sorted((p for p in path.iterdir() if is_run(p)), key=run_order)
+        if runs and not RUN_STAMP.match(path.name):
+            return runs[-1]
+        if (path / "run.json").is_file():
+            return path
+        raise FileNotFoundError(f"{path}: no diagnostic run here")
+    if not path.exists() and path.parent.is_dir():
+        return resolve_run(path.parent) / path.name
+    return path
+
+
+def new_run_folder(base):
+    """A new, not yet existing folder for one run inside base."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder, n = base / stamp, 1
+    while folder.exists():
+        n += 1
+        folder = base / f"{stamp}-{n}"
+    return folder
+
+
+def point_latest(base, folder):
+    """Points base/latest at the newest run, as a shortcut for reading its files
+    by path (base/latest/results.tsv). Best effort: where symbolic links aren't
+    allowed, there is no shortcut, and resolve_run still finds the newest run."""
+    link = base / "latest"
+    if link.exists() and not link.is_symlink():
+        return
+    temporary = base / f".latest-{os.getpid()}"
+    try:
+        temporary.symlink_to(folder.name, target_is_directory=True)
+        os.replace(temporary, link)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+
+
 def save(args, bundle, diagnostic, rows, extra=None, artifacts=None):
-    """Compute first, write to a temporary directory, then replace the old run."""
+    """Compute first, then write the run to a new folder of its own, named after
+    its start time, inside the experiment folder (--out, or its default under
+    results/ in the data root). No run replaces or deletes an earlier one;
+    readers take the newest run of an experiment folder (resolve_run)."""
     from shared.probe import write_results
     if args.demo_root and args.out is None:
         raise ValueError("teaching runs require --out to keep them distinct from native cache results")
     if args.out:
-        folder = args.out.resolve()
+        base = args.out.resolve()
     else:
         from shared.data import data_root
-        folder = data_root() / "results" / diagnostic / args.model / args.variant / args.collection / args.dataset
-    # Never replace an unrelated folder, a repository, or an input directory.
-    if folder.exists() and any(folder.iterdir()):
-        record = folder / "run.json"
-        if not record.is_file() or json.loads(record.read_text()).get("diagnostic") != diagnostic:
-            raise ValueError(f"refusing to replace unrelated directory {folder}")
-    if args.demo_root and (folder == args.demo_root.resolve() or folder in args.demo_root.resolve().parents):
-        raise ValueError("output must not replace the input repository or its parents")
+        base = (data_root() / "results" / diagnostic / args.model / args.variant
+                / args.collection / run_folder_name(args))
+    # Write only into a new folder or one that holds runs (from before runs had
+    # their own folder too): never into an unrelated folder.
+    if base.exists() and any(base.iterdir()):
+        legacy = base / "run.json"
+        holds_runs = any(is_run(p) for p in base.iterdir())
+        if not holds_runs and not (legacy.is_file() and
+                                   json.loads(legacy.read_text()).get("diagnostic") == diagnostic):
+            raise ValueError(f"refusing to write runs into unrelated directory {base}")
+    if args.demo_root and (base == args.demo_root.resolve() or base in args.demo_root.resolve().parents):
+        raise ValueError("output must not be the input repository or its parents")
+    folder = new_run_folder(base)
     def git(*command):
         result = subprocess.run(["git", "-c", f"safe.directory={ROOT.as_posix()}", *command],
                                 cwd=ROOT, capture_output=True, text=True)
@@ -339,7 +473,6 @@ def save(args, bundle, diagnostic, rows, extra=None, artifacts=None):
                 value.to_csv(destination, sep="\t", index=False)
             else:
                 shutil.copyfile(value, destination)
-        if folder.exists():
-            shutil.rmtree(folder)
         out.rename(folder)
+    point_latest(base, folder)
     print(f"wrote {folder}")

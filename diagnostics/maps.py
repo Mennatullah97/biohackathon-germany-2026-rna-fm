@@ -39,17 +39,23 @@ def f1(counts):
     return float(2*tp/denominator) if denominator else 0.
 
 
+def read_index(folder, kind):
+    """IDs, lengths, offsets and layer names of a map folder. Layer names are
+    compared as text, as --layer gives them, even if index.npz stores integers."""
+    with np.load(folder/"index.npz") as z:
+        layers = [str(layer) for layer in z["attn_layer" if kind == "attention" else "pair_layer"].tolist()]
+        return z["id"], z["length"], z["offset"], layers
+
+
 def select_head(folder, table, gold, kind, candidate_layers, candidate_units, separation):
     """Macro-RNA AUPRC on VL1 only; no TS file is opened here."""
-    with np.load(folder/"index.npz") as z:
-        ids, lengths, offsets = z["id"], z["length"], z["offset"]
-        layers = z["attn_layer" if kind == "attention" else "pair_layer"].tolist()
+    ids, lengths, offsets, layers = read_index(folder, kind)
     if ids.tolist() != table.id.tolist() or not np.array_equal(lengths, table.sequence.str.len()):
         raise ValueError("validation map IDs/lengths differ from input")
     array = np.load(folder/f"{kind}.npy", mmap_mode="r")
     if not np.array_equal(np.diff(offsets), lengths**2) or offsets[0] != 0 or offsets[-1] != len(array):
         raise ValueError("validation map offsets differ from RNA squared lengths")
-    selected_layers = candidate_layers or layers
+    selected_layers = [str(layer) for layer in candidate_layers] if candidate_layers else layers
     units = candidate_units if candidate_units is not None else list(range(array.shape[-1]))
     if not set(selected_layers) <= set(layers) or not units or any(not 0 <= u < array.shape[-1] for u in units):
         raise ValueError("invalid validation candidate layers/units")
@@ -133,9 +139,7 @@ def main():
                             sep="\t", dtype={"id": str})
         folder = (path("precomputed_results", "precomputed_maps") / args.model / args.checkpoint /
                   "wang2026/pdb_ss/v1" / split / "sequence")
-        with np.load(folder / "index.npz") as z:
-            ids, lengths, offsets = z["id"], z["length"], z["offset"]
-            layers = z["attn_layer" if args.kind == "attention" else "pair_layer"].tolist()
+        ids, lengths, offsets, layers = read_index(folder, args.kind)
         if ids.tolist() != table.id.tolist() or not np.array_equal(lengths, table.sequence.str.len()):
             raise ValueError("map index and sequences differ")
         if args.layer not in layers:

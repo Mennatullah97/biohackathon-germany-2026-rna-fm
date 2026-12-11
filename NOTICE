@@ -11,3 +11,8 @@ not Apache-2.0. Datasets are licensed under CC-BY 4.0 where their upstream
 license allows; otherwise they carry the upstream license's terms. Model
 weights are not distributed here; each model adapter documents the license of
 the original weights.
+
+models/pythia_bp_encoder/adapter.py contains the FixedDilatedConv class from
+Pythia (https://github.com/goodarzilab/pythia, commit f0d80550185b,
+src/pythia/models/fixed_dilated_conv.py), MIT License, Copyright (c) 2026
+Mehran Karimzadeh. The license notice is kept in the file.

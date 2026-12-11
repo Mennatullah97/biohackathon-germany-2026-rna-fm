@@ -1,0 +1,37 @@
+# The facts about the model that code reads. The README explains them, and
+# schemas/model.schema.json gives the fields.
+
+# The variants that the adapter accepts in ADAPTER_VARIANT. `default` follows
+# the model authors' recommendation. Any other variant gets a lowercase name,
+# and its description says what it changes and why. The README describes each
+# variant under "Embeddings".
+variants:
+  default:
+    description: >-
+      Last transformer layer (12 of 12, 768 dimensions) of the Hugging Face weights buetnlpbio/birna-bert,
+      byte-pair encoding (BPE) tokenization of the sequence. Sequences are converted to T.
+      Float16 on CUDA, float32 elsewhere. No truncation: the model uses ALiBi, which has
+      no fixed context length. Sequence level: the mean of the BPE token vectors, without [CLS], [SEP]
+      and padding. Nucleotide level: a BPE token's vector maps back to every nucleotide it covers (taken from
+      the tokenizer's character offsets): a token covering nucleotides i to j gives its vector to each of
+      them, so those nucleotides share one vector.
+    num_layers: 12
+  nuc:
+    description: >-
+      Same weights, layer, precision and length handling as default, but single-nucleotide tokenization:
+      one token per nucleotide, which the authors offer for nucleotide-resolution embeddings. Sequence
+      level: the mean of the nucleotide token vectors, without [CLS], [SEP] and padding. Nucleotide
+      level: each token covers exactly one nucleotide.
+    num_layers: 12
+
+# What the weights saw before this project used them.
+training_data:
+  # The corpora that the weights were pretrained on, with the version that the
+  # authors used.
+  corpora:
+    - name: RNAcentral (non-coding RNA sequences)
+      version: "22.0 (released 24 Feb 2023)"
+      url: https://ftp.ebi.ac.uk/pub/databases/RNAcentral/releases/22.0/
+  # The released checkpoint was pretrained with self-supervised masked
+  # language modeling only, not on downstream benchmark labels.
+  datasets: []

@@ -139,7 +139,7 @@ repository, which git ignores, or the folder that the environment variable
 | `<collection>/<dataset_name>_<split>.csv.gz` | The built splits (`.parquet` for a split with a list-valued column) |
 | `<collection>/<collection>_metadata.json` | The collection's metadata, from the build step |
 | `cache/` | Embeddings, as [`shared/README.md`](../shared/README.md#embedding-cache) says |
-| `results/<diagnostic>/<model>/<variant>/<collection>/<dataset>/` | A diagnostic's `results.tsv` and `run.json`, as [`diagnostics/README.md`](../diagnostics/README.md) says |
+| `results/<diagnostic>/<model>/<variant>/<collection>/<dataset>[+<options>]/<start time>/` | One run of a diagnostic: its `results.tsv` and `run.json`, as [`diagnostics/README.md`](../diagnostics/README.md) says |
 | `report/results.tsv` | All of the diagnostics' `results.tsv` files in one, from `python -m shared.report` |
 | `qc/<dataset_name>/` | The gb-qc report, which the pull request carries as a zip |
 

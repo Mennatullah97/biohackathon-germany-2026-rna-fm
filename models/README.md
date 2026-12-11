@@ -70,7 +70,8 @@ It passes everything in environment variables. Paths are absolute.
 | `offset` | Not written | int64, shape (sequences + 1): the rows of sequence `i` are `offset[i]` up to `offset[i + 1]` |
 
 - Every input row gets an embedding. The runner rejects an output whose `id`
-  array differs from the input's.
+  array differs from the input's, and one whose arrays have other dtypes
+  than the table above (a float64 `embedding`, say, or an object `id` array).
 - At `nucleotide` level, each sequence gets exactly as many rows as it has
   nucleotides in the input. For a k-mer or BPE model, the variant says how a
   token's vector maps back to the nucleotides it covers.

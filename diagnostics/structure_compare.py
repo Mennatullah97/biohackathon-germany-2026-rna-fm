@@ -1,4 +1,9 @@
-"""Compare saved structural runs with whole-RNA paired uncertainty."""
+"""Compare saved structural runs with whole-RNA paired uncertainty.
+
+It reads teaching-data structure and maps runs, and native binary
+diagnostics.nucleotide runs. Each teaching structure run is compared with its
+built-in local-window baseline; runs of the same kind are compared in pairs,
+on the same test nucleotides and targets."""
 
 import argparse
 from itertools import combinations
@@ -9,7 +14,8 @@ import tempfile
 import numpy as np
 import pandas as pd
 
-from diagnostics.common import save, start_record
+from diagnostics.common import save, start_record, resolve_run
+from diagnostics.structure import BASELINE_COLUMN
 from shared.probe import COLUMNS, METRICS, RESAMPLES, score
 
 
@@ -37,6 +43,60 @@ def nucleotide_difference(first, second, first_column, second_column, metric, sa
     if len(values) < samples//2:
         raise ValueError("too few valid whole-RNA draws")
     return gap(slice(None)), *np.percentile(values, [2.5, 97.5])
+
+
+def baseline_column(run, table):
+    """The built-in local-window column of a teaching structure run. Runs before
+    it had its own name called it local_window, which a model of that name
+    overwrote; such a run is refused."""
+    if BASELINE_COLUMN in table:
+        return BASELINE_COLUMN
+    if "local_window" in table and run["model"] != "local_window":
+        return "local_window"
+    raise ValueError(f"{run['model']}: no separate built-in local-window column; rerun diagnostics.structure")
+
+
+def native_predictions(run, folder):
+    """The test predictions of a native binary nucleotide run, as id, position,
+    paired (1 for the larger class code) and prediction (its probability)."""
+    probe = run.get("grouped_probe", {})
+    classes = probe.get("classes") or []
+    if probe.get("kind") != "binary" or len(classes) != 2:
+        raise ValueError(f"{folder}: only binary native nucleotide runs can be compared")
+    table = pd.read_csv(folder/"nucleotide_predictions.tsv", sep="\t", dtype={"id": str})
+    if not set(table.target) <= set(classes) or "class_1" not in table:
+        raise ValueError(f"{folder}: predictions do not match the recorded classes")
+    return pd.DataFrame({"id": table.id, "position": table.position,
+                         "paired": (table.target == classes[1]).astype(int), "prediction": table.class_1})
+
+
+def native_mismatch(a, b):
+    """Why two native nucleotide runs are not comparable, or None. Their probes
+    must be fitted and scored on the same splits, labels and classes."""
+    for key in ("task_type", "label_column", "sequence_column", "label_format", "ignore_label", "split_hashes"):
+        if a["provenance"].get(key) != b["provenance"].get(key):
+            return f"native runs differ in {key}"
+    if a.get("label_hashes") != b.get("label_hashes"):
+        return "native runs differ in label hashes"
+    if a["grouped_probe"].get("classes") != b["grouped_probe"].get("classes"):
+        return "native runs differ in class codes"
+    return None
+
+
+def native_pairs(native, samples=RESAMPLES):
+    """Paired whole-RNA differences between every two native runs, given as
+    (run record, native_predictions table)."""
+    pairs = []
+    for (a, first), (b, second) in combinations(native, 2):
+        reason = native_mismatch(a, b)
+        if reason:
+            raise ValueError(reason)
+        for metric in METRICS["binary"]:
+            value, lo, hi = nucleotide_difference(first, second, "prediction", "prediction", metric, samples)
+            pairs.append({"first": a["model"]+" / "+a["variant"], "second": b["model"]+" / "+b["variant"],
+                          "metric": metric, "value_first_minus_second": value, "ci_low": lo, "ci_high": hi,
+                          "bootstrap_unit": "whole_RNA", "n_rnas": first.id.nunique()})
+    return pairs
 
 
 def map_difference(first, second, metric, samples=RESAMPLES):
@@ -73,16 +133,19 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     started = start_record()
-    records, frames, nt, maps = [], [], [], []
+    records, frames, nt, native, maps = [], [], [], [], []
+    args.folders = [resolve_run(folder) for folder in args.folders]
     for folder in args.folders:
         run = json.loads((folder/"run.json").read_text(encoding="utf-8"))
-        if run["diagnostic"] not in ("structure", "maps"):
-            raise ValueError("structural comparison supports PDB structure/maps runs")
+        if run["diagnostic"] not in ("structure", "maps", "nucleotide"):
+            raise ValueError("structural comparison supports PDB structure/maps and native nucleotide runs")
         frame = pd.read_csv(folder/"results.tsv", sep="\t")
         frames.append(frame)
         records.append(run)
         if run["diagnostic"] == "structure":
             nt.append((run, pd.read_csv(folder/"nucleotide_predictions.tsv", sep="\t", dtype={"id": str})))
+        elif run["diagnostic"] == "nucleotide":
+            native.append((run, native_predictions(run, folder)))
         else:
             maps.append((run, pd.read_csv(folder/"per_rna.tsv", sep="\t", dtype={"id": str})))
     if len({(run["collection"], run["dataset"]) for run in records}) != 1:
@@ -96,8 +159,8 @@ def main():
     pairs = []
     for record, table in nt:
         for metric in METRICS["binary"]:
-            value, lo, hi = nucleotide_difference(table, table, record["model"], "local_window", metric)
-            pairs.append({"first": record["model"]+" / "+record["variant"], "second": "local_window / radius2",
+            value, lo, hi = nucleotide_difference(table, table, record["model"], baseline_column(record, table), metric)
+            pairs.append({"first": record["model"]+" / "+record["variant"], "second": BASELINE_COLUMN + " / radius2",
                           "metric": metric, "value_first_minus_second": value, "ci_low": lo, "ci_high": hi,
                           "bootstrap_unit": "whole_RNA", "n_rnas": table.id.nunique()})
     for (a, first), (b, second) in combinations(nt, 2):
@@ -111,6 +174,7 @@ def main():
             pairs.append({"first": a["model"]+" / "+a["variant"], "second": b["model"]+" / "+b["variant"],
                           "metric": metric, "value_first_minus_second": value, "ci_low": lo, "ci_high": hi,
                           "bootstrap_unit": "whole_RNA", "n_rnas": first.id.nunique()})
+    pairs.extend(native_pairs(native))
     map_pairs = []
     for (a, first), (b, second) in combinations(maps, 2):
         left_hash, right_hash = (r["provenance"].get("validation_split_hash") for r in (a, b))

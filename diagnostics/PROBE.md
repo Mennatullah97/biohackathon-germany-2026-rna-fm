@@ -181,7 +181,11 @@ more; these are not macro-RNA metrics. Single-RNA test sets and overlapping RNA
 IDs between splits are refused. Structural family similarity may still exist
 between distinct RNA IDs and needs separate QC.
 
-`local_window` is a genuine native nucleotide control with no weights.
+`local_window` is a genuine native nucleotide control with no weights. It is
+a model adapter, distinct from `builtin_local_window`, the baseline that
+`structure` and `archive` compute on their own (model `builtin_local_window`,
+variant `radius2` in results.tsv; called `local_window` before 2026-12-10).
+The naming of the two is provisional.
 `prepare_native_structure` is a local PDB conversion demonstrating this label
 contract, not an approved WP1 dataset or redistribution license. The pinned data
 dependency's internal assign_sequence_ids helper is used explicitly to preserve

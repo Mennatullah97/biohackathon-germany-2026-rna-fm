@@ -1,0 +1,19 @@
+# The facts about the model that code reads. The README explains them, and
+# schemas/model.schema.json gives the fields.
+
+variants:
+  default:
+    description: >-
+      FixedDilatedConv with dil_start 5, dil_end 24, bulge_size 2 (Pythia's structure-model setting):
+      600 channels (6 pair types x 20 stem spans x 5 bulge offsets), kernel width 40. Nucleotide level:
+      one 600-dim vector per nucleotide. Sequence level: the mean over positions.
+  long:
+    description: >-
+      Same layer with dil_start 2, dil_end 48, bulge_size 2 (Pythia's RBP setting): 1,410 channels,
+      kernel width 94. Covers stem spans up to 48 nt, for datasets where longer-range pairing may
+      matter. Same pooling as default.
+
+# A layer with fixed, rule-built kernels and no trained weights: it saw no data.
+training_data:
+  corpora: []
+  datasets: []

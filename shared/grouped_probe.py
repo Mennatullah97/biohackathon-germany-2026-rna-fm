@@ -8,10 +8,30 @@ from sklearn.model_selection import GroupKFold
 from shared.probe import ALPHAS, CLASSIFICATION, FOLDS, METRICS, RESAMPLES, SEED, codes, fit, predict, score, standardise
 
 
-def grouped_probe(kind, train, val, test, *, max_iter=1000):
-    """Each split is (features, numeric target, RNA identifiers)."""
+def working_bytes(train, val, test):
+    """Approximate peak memory of grouped_probe, in bytes.
+
+It counts the feature arrays as given (float16 for native caches), plus the
+float64 copies standardise() makes (8 bytes a value): the training rows and
+the scored rows (validation or test; a CV fold is smaller), each with one
+temporary. That is about 8-10 times the float16 training array alone."""
+    splits = [train, test]+([] if val is None else [val])
+    held = sum(np.asarray(x).nbytes for x, _, _ in splits)
+    width = np.asarray(train[0]).shape[1] if np.ndim(train[0]) == 2 else 1
+    scored = max(len(test[0]), 0 if val is None else len(val[0]))
+    return int(held + 2*8*width*(len(train[0])+scored))
+
+
+def grouped_probe(kind, train, val, test, *, max_iter=1000, max_bytes=None):
+    """Each split is (features, numeric target, RNA identifiers). max_bytes
+    refuses the fit before any float64 copy if working_bytes() exceeds it."""
     x_train, y_train, train_groups = train
     x_test, y_test, test_groups = test
+    if max_bytes is not None:
+        needed = working_bytes(train, val, test)
+        if needed > max_bytes:
+            raise MemoryError(f"the grouped probe needs about {needed} bytes (float16 inputs plus "
+                              f"float64 standardised copies), above limit {max_bytes}")
     if kind not in METRICS or max_iter < 1:
         raise ValueError("unsupported target kind or invalid iteration cap")
     for x, y, groups in [train, test]+([] if val is None else [val]):

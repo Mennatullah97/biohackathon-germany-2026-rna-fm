@@ -9,6 +9,7 @@ as the contract in models/README.md says.
 """
 
 import os
+import re
 import sys
 import torch
 import numpy as np
@@ -17,6 +18,13 @@ from torch.utils.data import DataLoader, StackDataset
 from transformers import AutoModelForMaskedLM, AutoTokenizer
 
 from adapter_base import BaseAdapter
+
+
+def clean_sequence(sequence: str) -> str:
+    """The sequence in the model's alphabet: upper case, T as U, and every other
+    letter or symbol (X in PDB sequences, say) as N, which the model knows. The
+    length is unchanged, so every nucleotide keeps its position."""
+    return re.sub("[^ACGUN]", "N", sequence.upper().replace("T", "U"))
 
 
 class StructRFMAdapter(BaseAdapter):
@@ -48,18 +56,10 @@ class StructRFMAdapter(BaseAdapter):
         self.layer = layer
 
     def process_data(self):
-        # Convert nucleotides to upper case letters
-        self.df["sequence"] = self.df["sequence"].str.upper()
-        # Replace T with U
-        self.df["sequence"] = self.df["sequence"].str.replace("T", "U")
-        sequences = self.df["sequence"].tolist()
-
-        # Check if the correct alphabet was used for the sequences
-        # Note: The tokenizer maps unknown letters to the [UNK] token, but we enforce using only valid letters here
-        alphabet = set("ACGUN")
-        tokens = set(''.join(sequences))
-        if not (tokens <= alphabet):
-            sys.exit(f"Unknown tokens {letters - allowed}: supported only {''.join(sorted(alphabet))}")
+        # Upper case, T as U, and any other letter or symbol as N (the tokenizer
+        # would map it to [UNK]); the lengths, and so the offsets, stay the same.
+        # models/README.md: converting the input's symbols is the adapter's job.
+        self.df["sequence"] = self.df["sequence"].map(clean_sequence)
 
         sequence_lengths = self.df["sequence"].str.len().to_numpy()
 

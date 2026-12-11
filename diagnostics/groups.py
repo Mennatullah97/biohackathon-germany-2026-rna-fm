@@ -15,6 +15,7 @@ from sklearn.model_selection import GroupShuffleSplit
 
 from diagnostics.common import arguments, labelled, load, save
 from diagnostics.residual import evaluate
+from shared.split_hash import split_hash
 from shared.probe import METRICS, resamples, score
 
 
@@ -54,17 +55,21 @@ def holdout(bundle, column, value):
     vectors = np.concatenate(list(bundle["vectors"].values()))
     if tables[column].isna().any():
         raise ValueError("held-out evaluation requires a group for every RNA")
-    # A sequence must not appear on both sides of the new split.
+    # A sequence must not appear on both sides of the new split. Whole groups go
+    # to one side, so a sequence repeated within one group is harmless; one
+    # shared by two groups could end up on both sides.
     seq_cols = bundle["info"]["seq_col"]
-    if tables.duplicated(seq_cols).any():
-        raise ValueError("duplicate sequences across pooled splits; group/deduplicate them first")
+    shared = tables.groupby(seq_cols)[column].nunique()
+    if (shared > 1).any():
+        raise ValueError(f"{int((shared > 1).sum())} sequences belong to more than one "
+                         f"{column} group; group/deduplicate them first")
     groups = tables[column].astype(str).to_numpy()
     test = np.flatnonzero(groups == value)
     rest = np.flatnonzero(groups != value)
     if len(test) < 2 or len(set(groups[rest])) < 2:
-        raise ValueError("need a nonempty held-out group and at least two other groups")
-    train, val = next(GroupShuffleSplit(n_splits=1, test_size=.2, random_state=0).split(
-        vectors[rest], groups=groups[rest]))
+        raise ValueError(f"need at least two rows in the held-out group ({len(test)} found) "
+                         "and at least two other groups")
+    train, val = validation_groups(bundle, tables, groups, rest)
     positions = {"train": rest[train], "val": rest[val], "test": test}
     tables_out = {}
     for split, rows in positions.items():
@@ -75,12 +80,37 @@ def holdout(bundle, column, value):
         table["source_id"] = table["id"]
         table["id"] = [f"pooled:{i}" for i in rows]
         tables_out[split] = table
-    provenance = {**bundle["provenance"], "evaluation": "held_out_group",
+    hashes = {s: split_hash(t, seq_cols) for s, t in tables_out.items()}
+    provenance = {**bundle["provenance"],
+                  "source_split_hashes": bundle["provenance"].get("source_split_hashes",
+                      bundle["provenance"].get("original_split_hashes", {})),
+                  "original_split_hashes": hashes, "used_split_hashes": hashes,
+                  "evaluation": "held_out_group",
                   "group_column": column, "held_out": value,
                   "training_groups": sorted(set(groups[positions["train"]])),
                   "validation_groups": sorted(set(groups[positions["val"]]))}
     return {**bundle, "tables": tables_out,
             "vectors": {s: vectors[idx] for s, idx in positions.items()}, "provenance": provenance}
+
+
+def validation_groups(bundle, tables, groups, rest, attempts=50):
+    """Split the groups in rest into train and validation, about 80:20, whole
+    groups to one side. For classification, every class of rest must be on both
+    sides, or choosing alpha fails: draw again with the next seed, up to
+    attempts times. Seeds are fixed, so the split is reproducible."""
+    splitter = lambda seed: next(GroupShuffleSplit(n_splits=1, test_size=.2, random_state=seed)
+                                 .split(rest, groups=groups[rest]))
+    if bundle["info"]["task_type"] == "Regression":
+        return splitter(0)
+    labels = tables[bundle["info"]["label_col"]].to_numpy()[rest]
+    known = pd.notna(labels)
+    classes = set(labels[known])
+    for seed in range(attempts):
+        train, val = splitter(seed)
+        if all(set(labels[part][known[part]]) == classes for part in (train, val)):
+            return train, val
+    raise ValueError(f"no split of the remaining groups into train and validation keeps every "
+                     f"class on both sides (tried {attempts} seeds): too few groups per class")
 
 
 def group_scores(bundle, results, column, min_size=20):

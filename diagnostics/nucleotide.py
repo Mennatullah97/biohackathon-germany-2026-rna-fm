@@ -77,10 +77,15 @@ def main():
     parser.add_argument("--label-col")
     parser.add_argument("--label-format", choices=("array", "json"), default="array")
     parser.add_argument("--ignore-label", type=float)
-    parser.add_argument("--max-embedding-bytes", type=int, default=2*1024**3)
+    parser.add_argument("--max-embedding-bytes", type=int, default=2*1024**3,
+                        help="approximate memory limit in bytes: refuses a float16 cache array above it "
+                             "before loading, and refuses the probe if its estimated peak (the loaded float16 "
+                             "arrays plus float64 standardised copies of training and scored rows, see "
+                             "shared.grouped_probe.working_bytes) is above it")
     args = parser.parse_args()
     bundle, inputs, decoded, kind = load_native(args)
-    result = grouped_probe(kind, inputs["train"], inputs.get("val"), inputs["test"], max_iter=args.max_iter)
+    result = grouped_probe(kind, inputs["train"], inputs.get("val"), inputs["test"], max_iter=args.max_iter,
+                           max_bytes=args.max_embedding_bytes)
     base = {"diagnostic": "nucleotide", "collection": args.collection, "dataset": args.dataset,
             "split_hash": bundle["provenance"]["split_hashes"]["test"], "model": args.model,
             "variant": args.variant, "target": bundle["provenance"]["label_column"], "quantity": "score"}

@@ -14,7 +14,8 @@ which allows for commercial use.
 
 ## Input requirements
 
-- Alphabet: A, C, G, U and N
+- Alphabet: A, C, G, U and N. The adapter converts the input to upper case and
+  T to U, and any other letter or symbol (such as `X` in PDB sequences) to N.
 - Maximum length: 512 nt. The program will terminate if sequences are longer than 512 nt.
 - Tokenization: Single nucleotides (special tokens, e.g. `[CLS]` and `[SEP]`, will be automatically added by the adapter).
 - Per-nucleotide output: Yes.

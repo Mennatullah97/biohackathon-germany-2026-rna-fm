@@ -21,13 +21,20 @@ def main():
     parser.add_argument("--control", nargs=3, action="append", default=[],
                         metavar=("MODEL", "CHECKPOINT", "LAYER"))
     parser.add_argument("--with-controls", action="store_true",
-                        help="add this model's random-seed0 and kmer/k1-4/kmer")
+                        help="add this model's untrained checkpoint and the k-mer control "
+                             "(see --untrained-checkpoint and --kmer-control)")
+    parser.add_argument("--untrained-checkpoint", default="random-seed0",
+                        help="checkpoint folder of the untrained twin (default: random-seed0)")
+    parser.add_argument("--kmer-control", nargs=3, default=("kmer", "k1-4", "kmer"),
+                        metavar=("MODEL", "CHECKPOINT", "LAYER"),
+                        help="the k-mer control (default: kmer k1-4 kmer)")
     args = parser.parse_args()
     if not args.demo_root or not args.out or not args.checkpoint or not args.layer:
         parser.error("suite requires teaching --demo-root, --checkpoint, --layer and --out")
     representations = [(args.model, args.checkpoint, args.layer)] + [tuple(x) for x in args.control]
     if args.with_controls:
-        representations += [(args.model, "random-seed0", args.layer), ("kmer", "k1-4", "kmer")]
+        representations += [(args.model, args.untrained_checkpoint, args.layer),
+                            tuple(args.kmer_control)]
     representations = list(dict.fromkeys(representations))
     folders = []
     root = args.out.resolve()

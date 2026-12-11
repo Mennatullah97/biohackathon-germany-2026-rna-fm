@@ -11,7 +11,7 @@ import pandas as pd
 
 from diagnostics.common import labelled, read_layer, representation_variant, save
 from diagnostics.decodability import evaluate as decodability
-from diagnostics.features import properties, sequence_features
+from diagnostics.features import properties
 from diagnostics.groups import group_scores, holdout
 from diagnostics.residual import evaluate, rows_for
 from diagnostics.visualize import project
@@ -43,15 +43,17 @@ def args(**kwargs):
 
 
 class DiagnosticsTests(unittest.TestCase):
-    def test_features_normalize_ambiguous_windows_and_rna(self):
-        table = pd.DataFrame({"sequence": ["AUGCN", "ATGCN", "AAAA"]})
-        f = sequence_features(table, "sequence")
-        np.testing.assert_array_equal(f.iloc[0], f.iloc[1])
-        self.assertAlmostEqual(f.loc[0, "sequence:freq_AT"], 1/3)
-        self.assertEqual(f.loc[0, "sequence:length"], 5)
-        self.assertEqual(properties(table, "sequence").gc.iloc[0], .5)
+    def test_properties_treat_u_as_t_and_skip_ambiguous_bases(self):
+        table = pd.DataFrame({"sequence": ["AUGCN", "atgcn", "AAAA"]})
+        p = properties(table, "sequence")
+        np.testing.assert_array_equal(p.iloc[0], p.iloc[1])
+        self.assertEqual(p.gc.iloc[0], .5)
+        self.assertEqual(p.gc.iloc[2], 0)
+        self.assertAlmostEqual(p.length.iloc[0], np.log10(5))
+        two = properties(table.assign(other=["GG", "CC", "AT"]), ["sequence", "other"])
+        self.assertEqual(list(two.columns), ["sequence:gc", "sequence:length", "other:gc", "other:length"])
         with self.assertRaises(ValueError):
-            sequence_features(pd.DataFrame({"sequence": ["NNN"]}), "sequence")
+            properties(pd.DataFrame({"sequence": ["NNN"]}), "sequence")
 
     def test_layer_reader_streams_correct_layer(self):
         with tempfile.TemporaryDirectory() as work:

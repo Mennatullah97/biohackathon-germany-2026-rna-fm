@@ -1,0 +1,34 @@
+# The facts about the model that code reads. The README explains them, and
+# schemas/model.schema.json gives the fields.
+
+# The variants that the adapter accepts in ADAPTER_VARIANT. `default` follows
+# the model authors' recommendation. Any other variant gets a lowercase name,
+# and its description says what it changes and why. The README describes each
+# variant under "Embeddings".
+variants:
+  default:
+    description: >-
+      Selected encoder layer (default last, 480 dimensions), with mean pooling over nucleotide
+      tokens for sequence output, excluding CLS, EOS and padding. Uppercase
+      inputs with U converted to T and unknown characters mapped to N.
+      Sequences longer than 1024 nucleotides are split into non-overlapping
+      chunks; nucleotide output concatenates all chunks and sequence output
+      averages all nucleotide vectors, weighting chunks by their lengths.
+    num_layers: 12
+                  
+
+# What the weights saw before this project used them.
+training_data:
+  # The corpora that the weights were pretrained on, with the version that the
+  # authors used.
+  corpora:
+    - name: 1KP (1,124 species)
+      version: Capstone (23 October 2019)
+      url: https://gigadb.org/dataset/100627
+  # Benchmark datasets that the weights were trained or tuned on, or that the
+  # authors developed the model on, as collection/dataset_name, for example
+  # BEACON/Isoform. The diagnostic report shows each of these (model, dataset)
+  # pairs apart from the others. Leave the list empty if there are none.
+  datasets: 
+    - OmniGenBench/te_prediction_arabidopsis
+    - OmniGenBench/te_prediction_rice

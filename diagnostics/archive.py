@@ -16,7 +16,7 @@ import pandas as pd
 from sklearn.model_selection import GroupShuffleSplit
 
 from diagnostics.common import arguments, read_layer, representation_variant, save, start_record
-from diagnostics.structure import gold_records, sequence_interval, window_features
+from diagnostics.structure import BASELINE_COLUMN, gold_records, sequence_interval, window_features
 from shared.probe import ALPHAS, METRICS, choose_alpha, fit, predict, standardise
 from shared.split_hash import split_hash
 
@@ -27,6 +27,9 @@ def family_partition(families, held_out):
     rest = np.flatnonzero(families != held_out)
     if not len(test) or len(np.unique(families[rest])) < 2:
         raise ValueError("need the held-out family and at least two other families")
+    if len(test) < 2:
+        raise ValueError(f"held-out family {held_out} has a single RNA; whole-RNA intervals "
+                         "require at least two test RNAs")
     train, val = next(GroupShuffleSplit(n_splits=1, test_size=.2, random_state=0).split(
         np.zeros(len(rest)), groups=families[rest]))
     return {"train": rest[train], "val": rest[val], "test": test}
@@ -100,7 +103,7 @@ def evaluate_family(args, bundle, data, family):
                            "position": data["position"][selected["test"]],
                            "paired": y["test"], "held_out": family})
     result_rows, recorded_warnings = [], {}
-    for name, key in ((args.model, "x"), ("local_window", "local")):
+    for name, key in ((args.model, "x"), (BASELINE_COLUMN, "local")):
         with warnings.catch_warnings(record=True) as messages:
             warnings.simplefilter("always")
             x = {s: data[key][indices] for s, indices in selected.items()}
@@ -118,16 +121,39 @@ def evaluate_family(args, bundle, data, family):
             value, lo, hi = sequence_interval(y["test"], probabilities, output.id.to_numpy(), metric)
             result_rows.append({"diagnostic": "archive", "collection": args.collection, "dataset": args.dataset,
                                 "split_hash": split_hash(rows.iloc[rnas["test"]], "sequence"),
-                                "model": name, "variant": representation_variant(args) if name == args.model else "radius2",
+                                "model": args.model if key == "x" else BASELINE_COLUMN,
+                                "variant": representation_variant(args) if key == "x" else "radius2",
                                 "target": "paired|held_out:"+family, "quantity": "score", "metric": metric,
                                 "value": value, "ci_low": lo, "ci_high": hi, "alpha": alpha,
                                 "n_train": len(y["train"]), "n_test": len(y["test"])})
-    experiment = {"held_out": family, "training_families": sorted(set(rows.iloc[rnas["train"]].family)),
+    experiment = {"held_out": family, "status": "ok", "training_families": sorted(set(rows.iloc[rnas["train"]].family)),
                   "validation_families": sorted(set(rows.iloc[rnas["val"]].family)),
                   "n_rnas": {s: len(indices) for s, indices in rnas.items()},
                   "n_nucleotides": {s: len(indices) for s, indices in selected.items()},
                   "warnings": recorded_warnings}
     return result_rows, output, experiment
+
+
+def run_families(args, bundle, data, families):
+    """Evaluates each held-out family. With --all-families a family that fails
+    (a single RNA, a missing class) is recorded as failed and the rest go on."""
+    rows, predictions, experiments = [], [], []
+    for family in families:
+        print(f"ArchiveII: holding out {family}", flush=True)
+        try:
+            result, table, experiment = evaluate_family(args, bundle, data, family)
+        except ValueError as error:
+            if not args.all_families:
+                raise
+            print(f"ArchiveII: {family} failed: {error}", flush=True)
+            experiments.append({"held_out": family, "status": "failed", "reason": str(error)})
+            continue
+        rows.extend(result)
+        predictions.append(table)
+        experiments.append(experiment)
+    if not rows:
+        raise ValueError(f"no held-out family succeeded: {experiments}")
+    return rows, predictions, experiments
 
 
 def main():
@@ -147,18 +173,16 @@ def main():
         parser.error("training cap must be nonnegative")
     if args.max_iter < 1:
         parser.error("--max-iter must be positive")
+    if args.model == BASELINE_COLUMN:
+        parser.error(f"{BASELINE_COLUMN} is reserved for the built-in baseline")
     bundle, data = load_archive(args)
     families = sorted(bundle["tables"]["all"].family.unique()) if args.all_families else [args.held_out]
-    rows, predictions, experiments = [], [], []
-    for family in families:
-        print(f"ArchiveII: holding out {family}", flush=True)
-        result, table, experiment = evaluate_family(args, bundle, data, family)
-        rows.extend(result)
-        predictions.append(table)
-        experiments.append(experiment)
+    rows, predictions, experiments = run_families(args, bundle, data, families)
     save(args, bundle, "archive", rows, extra={"experiments": experiments, "bootstrap_unit": "whole_RNA",
-         "training_cap": args.max_training_nucleotides},
-         artifacts={"nucleotide_predictions.tsv": pd.concat(predictions, ignore_index=True),
+         "training_cap": args.max_training_nucleotides, "baseline_column": BASELINE_COLUMN},
+         artifacts={"experiments.tsv": pd.DataFrame([{"held_out": e["held_out"], "status": e["status"],
+                                                      "reason": e.get("reason", "")} for e in experiments]),
+                    "nucleotide_predictions.tsv": pd.concat(predictions, ignore_index=True),
                     "families.tsv": bundle["tables"]["all"].family.value_counts().rename_axis("family").reset_index(name="n_rnas")})
 
 

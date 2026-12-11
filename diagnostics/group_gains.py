@@ -9,7 +9,7 @@ import tempfile
 import numpy as np
 import pandas as pd
 
-from diagnostics.common import save, start_record
+from diagnostics.common import save, start_record, resolve_run
 from diagnostics.groups import plot_groups
 from shared.probe import LABEL_KINDS, METRICS, difference
 
@@ -68,6 +68,7 @@ def main():
     started = start_record()
     if args.min_size < 2:
         parser.error("--min-size must be at least 2")
+    args.folder = resolve_run(args.folder)
     source = json.loads((args.folder/"run.json").read_text(encoding="utf-8"))
     if source.get("diagnostic") != "groups" or source.get("mode") == "all_held_out":
         raise ValueError("use a single subgroup/held-out run; all-held-out cases have different fitted predictors")
