@@ -21,27 +21,48 @@ from shared.split_hash import split_hash
 ADAPTER_FILES = ("adapter.py", "pyproject.toml", "uv.lock")
 
 
+def layer_folder(layer):
+    """The folder name for a resolved layer: layer_12, or layer_none for a
+    model without layers."""
+    return "layer_none" if layer is None else f"layer_{layer}"
+
+
 def entry_path(model, variant, level, layer, collection, dataset, major_version, split, seq_col):
     """The folder of one cache entry. layer is as resolve_layer returns it:
     a layer number, or None for a model without layers."""
-    layer_folder = "layer_none" if layer is None else f"layer_{layer}"
-    return (data_root() / "cache" / model / variant / level / layer_folder / collection / dataset
-            / major_version / split / seq_col)
+    return (data_root() / "cache" / model / variant / level / layer_folder(layer) / collection
+            / dataset / major_version / split / seq_col)
+
+
+def variant_card(model, variant):
+    """The entry of one variant in the model's model.yaml: its description,
+    num_layers, levels and layers."""
+    variants = yaml.safe_load((ROOT / "models" / model / "model.yaml").read_text())["variants"]
+    if variant not in variants:
+        raise ValueError(f"{model} has no variant {variant}")
+    return variants[variant]
+
+
+def available_layers(model, variant):
+    """The layers a variant can return: its layers list in model.yaml, or
+    every layer from 0 to num_layers without one; [None] for a model
+    without layers."""
+    card = variant_card(model, variant)
+    if card.get("num_layers") is None:
+        return [None]
+    return card.get("layers", list(range(card["num_layers"] + 1)))
 
 
 def resolve_layer(model, variant, layer):
     """The layer number for ADAPTER_LAYERS=layer: -1 is the last layer, -2 the
     one before it, and so on. None is for a model without layers."""
     requested = layer
-    card = yaml.safe_load((ROOT / "models" / model / "model.yaml").read_text())
-    variants = card["variants"]
-    if variant not in variants:
-        raise ValueError(f"{model} has no variant {variant}")
-    num_layers = variants[variant].get("num_layers")
+    num_layers = variant_card(model, variant).get("num_layers")
 
     if num_layers is None:
-        # a model without layers: only the default makes sense
-        if layer != -1:
+        # a model without layers: only the default makes sense, or None, which
+        # is what available_layers gives for it
+        if layer not in (-1, None):
             raise ValueError(f"{model} has no layers, so layer {layer} doesn't exist")
         return None
 
@@ -49,6 +70,10 @@ def resolve_layer(model, variant, layer):
         layer = num_layers + 1 + layer  # count from the end: layers 0 (input embeddings) to num_layers
     if not 0 <= layer <= num_layers:
         raise ValueError(f"Layer {requested} doesn't exist: {model} has layers 0 to {num_layers}")
+    available = available_layers(model, variant)
+    if layer not in available:
+        raise ValueError(f"Layer {requested} isn't available: {model} {variant} "
+                         f"can return only layers {available}")
     return layer
 
 

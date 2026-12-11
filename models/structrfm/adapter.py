@@ -4,8 +4,8 @@ Everything specific to this model happens here and nowhere else: converting U/T
 to the model's alphabet, handling sequences longer than its context window
 (truncation or chunking), tokenization, and mapping tokens back to nucleotides.
 
-It reads the sequences in ADAPTER_INPUT and writes embeddings.npz to ADAPTER_OUT,
-as the contract in models/README.md says.
+It reads the sequences in ADAPTER_INPUT and writes one layer_<n>/embeddings.npz
+per layer to ADAPTER_OUT, as the contract in models/README.md says.
 """
 
 import os
@@ -42,18 +42,14 @@ class StructRFMAdapter(BaseAdapter):
         elif self.level == "nucleotide" and self.variant != "default":
             sys.exit(f"Unknown variant {self.variant} for nucleotide level: Only default")
 
-        # One layer at a time for now; how to save several layers isn't decided yet.
-        if len(self.layers) != 1:
-            sys.exit(f"Layers {self.layers}: only one layer at a time is supported")
-
         # structRFM layers: 0 = input embedding; 1 to 12 = embeddings of Transformer blocks
         # Negative numbers count from the end, so -1 is the last layer (12).
-        layer = self.layers[0]
-        if layer < 0:
-            layer = 13 + layer
-        if not 0 <= layer <= 12:
-            sys.exit(f"Layer {self.layers[0]} doesn't exist: structRFM has layers 0 to 12 (or -13 to -1)")
-        self.layer = layer
+        resolved = []
+        for layer in self.layers:
+            if not -13 <= layer <= 12:
+                sys.exit(f"Layer {layer} doesn't exist: structRFM has layers 0 to 12 (or -13 to -1)")
+            resolved.append(layer + 13 if layer < 0 else layer)
+        self.resolved_layers = list(dict.fromkeys(resolved))  # e.g. [6, 12]; no duplicates
 
     def process_data(self):
         # Upper case, T as U, and any other letter or symbol as N (the tokenizer
@@ -84,7 +80,7 @@ class StructRFMAdapter(BaseAdapter):
 
         # Compute the model embeddings
 
-        embeddings = []
+        embeddings = {layer: [] for layer in self.resolved_layers}
 
         with torch.no_grad():
             for start in range(0, len(sequences), self.adapter_batch_size):
@@ -103,21 +99,22 @@ class StructRFMAdapter(BaseAdapter):
                 # Obtain model outputs
                 outputs = model(**inputs)
 
-                # Shape: (batch_size, 514, 768)
-                emb = outputs["hidden_states"][self.layer].cpu().numpy()
+                for layer in self.resolved_layers:
+                    # Shape: (batch_size, 514, 768)
+                    emb = outputs["hidden_states"][layer].cpu().numpy()
 
-                for i, sequence in enumerate(batch):
-                    if self.level == "sequence":
-                        if self.variant == "default":
-                            # CLS token, shape: (768,)
-                            embeddings.append(emb[i, 0])
-                        elif self.variant == "mean":
-                            # Mean of nucleotide tokens, shape: (768,)
-                            embeddings.append(emb[i, 1:len(sequence) + 1].mean(axis=0))
-                    elif self.level == "nucleotide":
-                        # Nucleotide tokens, shape: (sequence_length, 768)
-                        embeddings.append(emb[i, 1:len(sequence) + 1].astype(np.float16))
-
+                    for i, sequence in enumerate(batch):
+                        if self.level == "sequence":
+                            if self.variant == "default":
+                                # CLS token, shape: (768,)
+                                embeddings[layer].append(emb[i, 0])
+                            elif self.variant == "mean":
+                                # Mean of nucleotide tokens, shape: (768,)
+                                embeddings[layer].append(emb[i, 1:len(sequence) + 1].mean(axis=0))
+                        elif self.level == "nucleotide":
+                            # Nucleotide tokens, shape: (sequence_length, 768)
+                            embeddings[layer].append(emb[i, 1:len(sequence) + 1].astype(np.float16))
+        
         self.embeddings = embeddings
 
 

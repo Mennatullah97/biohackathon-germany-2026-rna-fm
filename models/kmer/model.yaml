@@ -4,7 +4,7 @@
 variants:
   default:
     description: The frequency of each k-mer, for k = 1 to 4, side by side (340 dimensions)
-
+    levels: [sequence]
 # A control with no weights: it saw no data.
 training_data:
   corpora: []

@@ -5,8 +5,9 @@ to the model's alphabet, handling sequences longer than its context window
 (truncation or chunking), tokenization, and mapping tokens back to nucleotides.
 
 The adapter runs in this folder's environment. It subclasses BaseAdapter from
-adapter_base, which reads the sequences in ADAPTER_INPUT and writes
-embeddings.npz to ADAPTER_OUT, as the contract in models/README.md says.
+adapter_base, which reads the sequences in ADAPTER_INPUT and writes one
+layer_<n>/embeddings.npz per layer to ADAPTER_OUT, as the contract in
+models/README.md says.
 """
 import argparse
 import sys
@@ -29,18 +30,14 @@ class RnaFm(BaseAdapter):
         if self.variant != "default":
             sys.exit(f"Unknown variant {self.variant}: only default")
 
-        # One layer at a time for now; how to save several layers isn't decided yet.
-        if len(self.layers) != 1:
-            sys.exit(f"Layers {self.layers}: only one layer at a time is supported")
-
         # RNA-FM's layers: 0 = the input embeddings, 1 to 12 = the transformer blocks.
         # Negative numbers count from the end, so -1 is the last layer (12).
-        layer = self.layers[0]
-        if layer < 0:
-            layer = 13 + layer
-        if not 0 <= layer <= 12:
-            sys.exit(f"Layer {self.layers[0]} doesn't exist: RNA-FM has layers 0 to 12 (or -13 to -1)")
-        self.layer = layer
+        resolved = []
+        for layer in self.layers:
+            if not -13 <= layer <= 12:
+                sys.exit(f"Layer {layer} doesn't exist: RNA-FM has layers 0 to 12 (or -13 to -1)")
+            resolved.append(layer + 13 if layer < 0 else layer)
+        self.resolved_layers = list(dict.fromkeys(resolved))  # e.g. [6, 12]; no duplicates
 
     def process_data(self):
         # Convert nucleotides to upper case letters
@@ -83,7 +80,8 @@ class RnaFm(BaseAdapter):
 
         # 2. Embed the sequences in small batches (ADAPTER_BATCH_SIZE, default 8)
         adapter_batch_size = self.adapter_batch_size or 8
-        per_sequence = []  # per sequence: its mean (640,) or its nucleotide rows (L, 640)
+        # per layer: one entry per sequence, its mean (640,) or its nucleotide rows (L, 640)
+        per_layer = {layer: [] for layer in self.resolved_layers}
 
         for start in range(0, len(sequences), adapter_batch_size):
             batch = sequences[start : start + adapter_batch_size]
@@ -92,17 +90,17 @@ class RnaFm(BaseAdapter):
             tokens = tokens.to(self.device)
 
             with torch.no_grad():
-                results = model(tokens, repr_layers=[self.layer])
+                results = model(tokens, repr_layers=self.resolved_layers)
 
-            emb = results["representations"][self.layer].cpu().numpy()
-            for i, seq in enumerate(batch):
-                rows = emb[i, 1 : len(seq) + 1]          # nucleotide rows of sequence i
-                if self.level == "sequence":
-                    per_sequence.append(rows.mean(axis=0))            # (640,)
-                else:
-                    per_sequence.append(rows.astype(np.float16))      # (L, 640)
-
-        self.embeddings = per_sequence
+            for layer in self.resolved_layers:
+                emb = results["representations"][layer].cpu().numpy()
+                for i, seq in enumerate(batch):
+                    rows = emb[i, 1 : len(seq) + 1]          # nucleotide rows of sequence i
+                    if self.level == "sequence":
+                        per_layer[layer].append(rows.mean(axis=0))            # (640,)
+                    else:
+                        per_layer[layer].append(rows.astype(np.float16))      # (L, 640)
+        self.embeddings = per_layer
 
 
 if __name__ == "__main__":

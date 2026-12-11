@@ -20,7 +20,8 @@ from pathlib import Path
 
 import numpy as np
 
-from shared.cache import adapter_hash, check_entry, entry_path, resolve_layer
+from shared.cache import (adapter_hash, available_layers, check_entry, entry_path,
+                          layer_folder, resolve_layer, variant_card)
 from shared.data import ROOT, get_dataset_info, load_dataset
 from shared.split_hash import split_hash
 
@@ -34,7 +35,7 @@ def git(*args):
                           check=True).stdout.strip()
 
 
-def run_adapter(model, variant, level, layer, device, sequences, work):
+def run_adapter(model, variant, level, layers, device, sequences, work):
     """Runs the adapter in its own environment on sequences, a table with the
     columns id and sequence. Returns the folder with its output."""
     sequences.to_csv(work / "input.tsv", sep="\t", index=False)
@@ -43,7 +44,7 @@ def run_adapter(model, variant, level, layer, device, sequences, work):
     env = {**os.environ, "ADAPTER_INPUT": str(work / "input.tsv"),
            "ADAPTER_OUT": str(out), "ADAPTER_VARIANT": variant,
            "ADAPTER_LEVEL": level,
-           "ADAPTER_LAYERS": "-1" if layer is None else str(layer),
+           "ADAPTER_LAYERS": ",".join("-1" if layer is None else str(layer) for layer in layers),
            "ADAPTER_DEVICE": device}
     env.pop("VIRTUAL_ENV", None)  # the runner's environment, not the adapter's
     command = ["uv", "run", "--project", f"models/{model}", "python",
@@ -88,9 +89,30 @@ def check_output(out, sequences, level):
                      f"not {expected}")
 
 
-def embed(model, collection, dataset, variant, level, layer, device):
+def layer_output(out, layer, missing):
+    """The folder with the adapter's output for one layer: out/layer_<n>/, or
+    out itself for an adapter that writes one embeddings.npz for one layer."""
+    folder = out / layer_folder(layer)
+    if not folder.is_dir() and len(missing) == 1 and (out / "embeddings.npz").is_file():
+        return out
+    return folder
+
+
+def parse_layers(model, variant, text):
+    """The resolved layers for --layers: "6,12" -> [6, 12], "-1" -> [12],
+    "all" -> every layer the variant can return; [None] for a model without layers."""
+    if text == "all":
+        return available_layers(model, variant)
+    layers = [resolve_layer(model, variant, int(x)) for x in text.split(",")]
+    return list(dict.fromkeys(layers))  # drop duplicates, keep the order 
+
+
+def embed(model, collection, dataset, variant, level, layers, device):
     try:
-        resolved = resolve_layer(model, variant, layer)
+        resolved_layers = parse_layers(model, variant, layers)
+        levels = variant_card(model, variant).get("levels")
+        if levels is not None and level not in levels:
+            raise ValueError(f"{model} {variant} can't embed at {level} level, only at {', '.join(levels)}")
     except ValueError as error:
         sys.exit(str(error))
     info = get_dataset_info(collection, dataset)
@@ -101,31 +123,47 @@ def embed(model, collection, dataset, variant, level, layer, device):
         rows = load_dataset(collection, dataset, split)
         current = {"split_hash": split_hash(rows, info["seq_col"]),
                    "adapter_hash": current_adapter_hash}
+
         for seq_col in info["seq_col"]:
-            path = entry_path(model, variant, level, resolved, collection, dataset,
-                              info["major_version"], split, seq_col)
-            if check_entry(path, current) is None:
-                print(f"up to date: {path}")
+            paths = {layer: entry_path(model, variant, level, layer, collection, dataset,
+                                       info["major_version"], split, seq_col)
+                     for layer in resolved_layers}
+            missing = []
+            for layer, path in paths.items():
+                if check_entry(path, current) is None:
+                    print(f"up to date: {path}")
+                else:
+                    missing.append(layer)
+            if not missing:
                 continue
-            path.parent.mkdir(parents=True, exist_ok=True)
+
+            for layer in missing:
+                paths[layer].parent.mkdir(parents=True, exist_ok=True)
             started = now()
             # A run that crashes leaves no entry: the output becomes the entry
             # only once it is complete.
-            with tempfile.TemporaryDirectory(prefix=f".{seq_col}.", dir=path.parent) as work:
+            with tempfile.TemporaryDirectory(prefix=f".{seq_col}.",
+                                             dir=paths[missing[0]].parent) as work:
                 sequences = rows[["id", seq_col]].rename(columns={seq_col: "sequence"})
-                out = run_adapter(model, variant, level, resolved, device, sequences, Path(work))
-                check_output(out, sequences, level)
-                run = {"model": model, "variant": variant, "level": level,
-                       "layer": resolved,
-                       "collection": collection, "dataset": dataset,
-                       "major_version": info["major_version"], "split": split,
-                       "seq_col": seq_col, **current, **provenance,
-                       "device": device, "started": started, "ended": now()}
-                (out / "run.json").write_text(json.dumps(run, indent=2) + "\n")
-                if path.exists():
-                    shutil.rmtree(path)
-                out.rename(path)
-            print(f"wrote {path}")
+                out = run_adapter(model, variant, level, missing, device, sequences, Path(work))
+                ended = now()
+                # check every layer first, so a bad layer leaves no entry at all
+                for layer in missing:
+                    check_output(layer_output(out, layer, missing), sequences, level)
+                for layer in missing:
+                    path = paths[layer]
+                    run = {"model": model, "variant": variant, "level": level,
+                           "layer": layer,
+                           "collection": collection, "dataset": dataset,
+                           "major_version": info["major_version"], "split": split,
+                           "seq_col": seq_col, **current, **provenance,
+                           "device": device, "started": started, "ended": ended}
+                    layer_out = layer_output(out, layer, missing)
+                    (layer_out / "run.json").write_text(json.dumps(run, indent=2) + "\n")
+                    if path.exists():
+                        shutil.rmtree(path)
+                    layer_out.rename(path)
+                    print(f"wrote {path}")
 
 
 def main():
@@ -136,14 +174,15 @@ def main():
     parser.add_argument("dataset")
     parser.add_argument("--variant", default="default")
     parser.add_argument("--level", default="sequence", choices=("sequence", "nucleotide"))
-    parser.add_argument("--layer", type=int, default=-1,
-                        help="the layer to embed, as in ADAPTER_LAYERS: -1 is the last layer")
+    parser.add_argument("--layers", default="-1",
+                        help="the layers to embed, as in ADAPTER_LAYERS: e.g. 12 or 6,12; "
+                             "-1 is the last layer; all for every layer")
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
     if not (ROOT / "models" / args.model / "adapter.py").is_file():
         sys.exit(f"there is no adapter models/{args.model}/adapter.py")
     embed(args.model, args.collection, args.dataset, args.variant, args.level,
-          args.layer, args.device)
+          args.layers, args.device)
 
 
 if __name__ == "__main__":
